@@ -1,0 +1,69 @@
+## 1. Project Context & Identity
+*   **App Name:** Lyra (formerly MyTune AI)
+*   **Mission:** A premium, minimalist iOS app that transforms a 60s audio confession into a 3-minute professional song.
+*   **Core Logic:** Audio-to-Song via Mureka API (Suno v3.5/v4) + Gemini 1.5 Flash.
+*   **Audience:** US-based Gen Z/Creatives (Dark mode, Apple-style aesthetics, "Healing Minimalist" theme).
+
+## 2. Technical Stack Standards
+*   **Frontend:** Swift 6, SwiftUI (strictly declarative), NavigationStack.
+*   **Architecture:** MVVM + Service Pattern. Logic must be separated from Views.
+*   **Backend:** Firebase (Auth, Firestore, Storage, Cloud Functions).
+*   **AI API Orchestration:** Strictly via Firebase Cloud Functions (TypeScript/Node.js).
+*   **Concurrency:** Always use `async/await`. Avoid `Combine` or completion handlers unless necessary for legacy APIs.
+*   **Dependency Management:** Swift Package Manager (SPM).
+
+## 3. Coding Rules & Security
+*   **API Keys:** **NEVER** hardcode API keys (Google, Replicate, RevenueCat) in the iOS client. Use Firebase Functions environment variables.
+*   **Swift Style:**
+    *   Use `@Observable` (Swift 5.9+) for ViewModels.
+    *   Prefer `guard let` for unwrapping.
+    *   Use `Access Control` (private, fileprivate) strictly.
+*   **Error Handling:** Implement custom `Error` enums for Services. Display user-friendly, non-technical alerts in US English.
+*   **Firebase Logic:**
+    *   Use `Sign in with Apple` as the primary login method.
+    *   Firestore queries must be optimized; avoid nested listeners.
+
+## 4. Business & Domain Logic
+*   **The Daily 5-Song Limit:** 
+    *   All subscriptions (Weekly, Monthly, Yearly) have a daily limit of 5 songs.
+    *   Daily quota resets automatically at midnight (even if unused).
+    *   Frontend displays quota usage subtly (e.g., "3 of 5 today").
+    *   Backend (Cloud Functions) **must** double-check the daily quota before calling Mureka API.
+*   **Subscription (RevenueCat):** 
+    *   Check `isPro` status before allowing the 60-second recording to start.
+    *   Subscription tiers: Weekly ($4.99), Monthly ($9.99), Yearly ($79.99).
+    *   No trial period - direct subscription only.
+*   **Audio Recording:** 
+    *   Strictly 60 seconds max duration.
+    *   Use `.wav` format for uploads (Mureka API requirement).
+*   **Account Deletion:** 
+    *   Must trigger a recursive wipe: Auth Record + Firestore User Doc + All User `songs` + Firebase Storage `/uploads/{uid}` and `/generated/{uid}`.
+
+## 5. UI/UX & Design Language
+*   **Visuals:** Dark Mode Only. Use `Glassmorphism` (ultraThinMaterial) and bold gradients.
+*   **Haptics:** Implement `UIImpactFeedbackGenerator` (light/medium) for:
+    *   Recording start/stop.
+    *   Step changes in the "Mixing Room" animation.
+    *   Generation success.
+*   **Animation:** 
+    *   Use `PhaseAnimator` for the pulsating waveform during recording and mixing.
+    *   Ensure all transitions are smooth (use `.spring()` animations).
+*   **Assets:** Use **SF Symbols** for all iconography.
+
+## 6. Directory Structure Reference
+```text
+/MyTuneAI
+  /Models         # Structs: User, Song, StyleOption
+  /ViewModels     # Observable objects: HomeViewModel, LibraryViewModel
+  /Views          # SwiftUI Views: MainView, MixingView, PaywallView
+    /Components   # Reusable views: WaveformView, CustomButton
+  /Services       # Singleton/Service classes: AudioService, FirebaseService, SubscriptionManager
+  /Resources      # Assets, Fonts, Localizable.strings
+/functions        # Firebase Cloud Functions (TypeScript)
+```
+
+## 7. Interaction Rules for Cursor
+*   **No Half-Measures:** When generating a view, include its corresponding ViewModel and Service methods.
+*   **Privacy First:** If asked to implement a tracking or data feature, remind the user to update the privacy policy/App Store metadata.
+*   **Pre-flight Check:** Before writing "Generate" logic, ask me if the Firebase Cloud Function environment variables for Mureka and Gemini are set.
+*   **Step-by-Step:** For complex features (like Video Export), break down the implementation into: 1. Service Layer, 2. Logic Layer, 3. UI Layer.

@@ -6,6 +6,17 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		6200C3AC2F21548D000E5533 /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = 6200C3AB2F21548D000E5533 /* FirebaseMessaging */; };
+		6273D4A52F1D5CD70023D79E /* RevenueCat in Frameworks */ = {isa = PBXBuildFile; productRef = 6273D4A42F1D5CD70023D79E /* RevenueCat */; };
+		62E51EF72F18198E005525A1 /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = 62E51EF62F18198E005525A1 /* FirebaseAuth */; };
+		62E51EF92F18198E005525A1 /* FirebaseCore in Frameworks */ = {isa = PBXBuildFile; productRef = 62E51EF82F18198E005525A1 /* FirebaseCore */; };
+		62E51EFB2F18198E005525A1 /* FirebaseFirestore in Frameworks */ = {isa = PBXBuildFile; productRef = 62E51EFA2F18198E005525A1 /* FirebaseFirestore */; };
+		62E51EFD2F18198E005525A1 /* FirebaseFunctions in Frameworks */ = {isa = PBXBuildFile; productRef = 62E51EFC2F18198E005525A1 /* FirebaseFunctions */; };
+		62E51EFF2F18198E005525A1 /* FirebaseStorage in Frameworks */ = {isa = PBXBuildFile; productRef = 62E51EFE2F18198E005525A1 /* FirebaseStorage */; };
+		62E51F022F181AC1005525A1 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = 62E51F012F181AC1005525A1 /* GoogleSignIn */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXFileReference section */
 		62E51ED12F18131D005525A1 /* MyTune AI.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "MyTune AI.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -23,6 +34,14 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				6200C3AC2F21548D000E5533 /* FirebaseMessaging in Frameworks */,
+				62E51EF92F18198E005525A1 /* FirebaseCore in Frameworks */,
+				62E51EF72F18198E005525A1 /* FirebaseAuth in Frameworks */,
+				6273D4A52F1D5CD70023D79E /* RevenueCat in Frameworks */,
+				62E51EFB2F18198E005525A1 /* FirebaseFirestore in Frameworks */,
+				62E51EFF2F18198E005525A1 /* FirebaseStorage in Frameworks */,
+				62E51EFD2F18198E005525A1 /* FirebaseFunctions in Frameworks */,
+				62E51F022F181AC1005525A1 /* GoogleSignIn in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -65,6 +84,14 @@
 			);
 			name = "MyTune AI";
 			packageProductDependencies = (
+				62E51EF62F18198E005525A1 /* FirebaseAuth */,
+				62E51EF82F18198E005525A1 /* FirebaseCore */,
+				62E51EFA2F18198E005525A1 /* FirebaseFirestore */,
+				62E51EFC2F18198E005525A1 /* FirebaseFunctions */,
+				62E51EFE2F18198E005525A1 /* FirebaseStorage */,
+				62E51F012F181AC1005525A1 /* GoogleSignIn */,
+				6273D4A42F1D5CD70023D79E /* RevenueCat */,
+				6200C3AB2F21548D000E5533 /* FirebaseMessaging */,
 			);
 			productName = "MyTune AI";
 			productReference = 62E51ED12F18131D005525A1 /* MyTune AI.app */;
@@ -94,6 +121,11 @@
 			);
 			mainGroup = 62E51EC82F18131D005525A1;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				62E51EF52F18198E005525A1 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
+				62E51F002F181AC1005525A1 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */,
+				6273D4A32F1D5CD70023D79E /* XCRemoteSwiftPackageReference "purchases-ios" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 62E51ED22F18131D005525A1 /* Products */;
 			projectDirPath = "";
@@ -178,7 +210,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 26.1;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
@@ -236,7 +268,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 26.1;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
@@ -251,11 +283,14 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = "MyTune AI/MyTune AI.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = G24AU2TDB4;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "MyTune-AI-Info.plist";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "We need access to your microphone to record your melody.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -283,11 +318,14 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = "MyTune AI/MyTune AI.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = G24AU2TDB4;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "MyTune-AI-Info.plist";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "We need access to your microphone to record your melody.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -332,6 +370,76 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		6273D4A32F1D5CD70023D79E /* XCRemoteSwiftPackageReference "purchases-ios" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/RevenueCat/purchases-ios";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 5.55.1;
+			};
+		};
+		62E51EF52F18198E005525A1 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/firebase/firebase-ios-sdk";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 12.8.0;
+			};
+		};
+		62E51F002F181AC1005525A1 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/google/GoogleSignIn-iOS";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 9.1.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		6200C3AB2F21548D000E5533 /* FirebaseMessaging */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 62E51EF52F18198E005525A1 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseMessaging;
+		};
+		6273D4A42F1D5CD70023D79E /* RevenueCat */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 6273D4A32F1D5CD70023D79E /* XCRemoteSwiftPackageReference "purchases-ios" */;
+			productName = RevenueCat;
+		};
+		62E51EF62F18198E005525A1 /* FirebaseAuth */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 62E51EF52F18198E005525A1 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseAuth;
+		};
+		62E51EF82F18198E005525A1 /* FirebaseCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 62E51EF52F18198E005525A1 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseCore;
+		};
+		62E51EFA2F18198E005525A1 /* FirebaseFirestore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 62E51EF52F18198E005525A1 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseFirestore;
+		};
+		62E51EFC2F18198E005525A1 /* FirebaseFunctions */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 62E51EF52F18198E005525A1 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseFunctions;
+		};
+		62E51EFE2F18198E005525A1 /* FirebaseStorage */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 62E51EF52F18198E005525A1 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseStorage;
+		};
+		62E51F012F181AC1005525A1 /* GoogleSignIn */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 62E51F002F181AC1005525A1 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */;
+			productName = GoogleSignIn;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 62E51EC92F18131D005525A1 /* Project object */;
 }

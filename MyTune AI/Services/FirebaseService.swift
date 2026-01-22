@@ -1,0 +1,497 @@
+import Foundation
+import FirebaseCore
+import FirebaseAuth
+import FirebaseFirestore
+import FirebaseStorage
+import FirebaseFunctions
+import AuthenticationServices
+import GoogleSignIn
+import CryptoKit
+
+// MARK: - Sign In Method
+
+enum SignInMethod {
+    case anonymous
+    case apple
+    case google
+    case email
+    
+    var displayName: String {
+        switch self {
+        case .anonymous: return "Guest"
+        case .apple: return "Apple ID"
+        case .google: return "Google"
+        case .email: return "Email"
+        }
+    }
+}
+
+// MARK: - Account Deletion Error
+
+enum AccountDeletionError: Error {
+    case notFound
+    case networkError
+    case permissionDenied
+    case unknown(String)
+    
+    static func from(_ error: Error) -> AccountDeletionError {
+        let errorString = error.localizedDescription.lowercased()
+        if errorString.contains("not found") || errorString.contains("not_found") {
+            return .notFound
+        }
+        if errorString.contains("permission") || errorString.contains("permission-denied") {
+            return .permissionDenied
+        }
+        if errorString.contains("network") || errorString.contains("timeout") {
+            return .networkError
+        }
+        return .unknown(error.localizedDescription)
+    }
+}
+
+@MainActor
+@Observable
+final class FirebaseService {
+    static let shared = FirebaseService()
+    
+    private(set) var currentUser: User?
+    private(set) var isAuthenticated: Bool = false
+    private(set) var signInMethod: SignInMethod = .anonymous
+    private(set) var isAnonymousUser: Bool = true
+    
+    // 唯一的合法 uid 入口（ViewModel 永遠不應該直接訪問 Auth.auth()）
+    var currentUID: String? {
+        currentUser?.id
+    }
+    
+    // Retain delegate to prevent deallocation during Apple Sign-In
+    private var appleSignInDelegate: AppleSignInDelegate?
+    
+    let db: Firestore
+    let storage: Storage
+    
+    private init() {
+        self.db = Firestore.firestore()
+        self.storage = Storage.storage()
+        syncAuthState()
+        // 異步加載用戶數據
+        checkAuthState()
+    }
+    
+    // MARK: - Auth State Sync
+    
+    private func syncAuthState() {
+        guard let user = Auth.auth().currentUser else {
+            isAuthenticated = false
+            isAnonymousUser = true
+            signInMethod = .anonymous
+            currentUser = nil
+            return
+        }
+        
+        isAuthenticated = true
+        isAnonymousUser = user.isAnonymous
+        
+        // 檢測登入方式
+        if user.isAnonymous {
+            signInMethod = .anonymous
+        } else if user.providerData.contains(where: { $0.providerID == "apple.com" }) {
+            signInMethod = .apple
+        } else if user.providerData.contains(where: { $0.providerID == "google.com" }) {
+            signInMethod = .google
+        } else {
+            signInMethod = .email
+        }
+        
+        // 🔥 關鍵：如果 currentUser 為 nil，立即創建 fallback user
+        // 這樣可以確保一旦認證成功，currentUID 就一定有值
+        // 避免 race condition：loadUserData 是異步的，但我們需要立即有 uid
+        if currentUser == nil {
+            let fallbackUser = makeLocalUser(uid: user.uid)
+            currentUser = fallbackUser
+            print("✅ Created fallback user immediately after auth success")
+        }
+    }
+    
+    // MARK: - Authentication State
+    
+    private func checkAuthState() {
+        if let firebaseUser = Auth.auth().currentUser {
+            Task {
+                await loadUserData(uid: firebaseUser.uid)
+            }
+        }
+    }
+    
+    // MARK: - Sign in with Apple
+    
+    func signInWithApple() async throws {
+        // Generate a random nonce for security
+        let nonce = randomNonceString()
+        
+        let appleIDProvider = ASAuthorizationAppleIDProvider()
+        let request = appleIDProvider.createRequest()
+        request.requestedScopes = [.fullName, .email]
+        request.nonce = sha256(nonce)
+        
+        let authorizationController = ASAuthorizationController(authorizationRequests: [request])
+        
+        // Execute Apple authorization flow with delegate retention
+        let appleCredential = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<ASAuthorizationAppleIDCredential, Error>) in
+            let delegate = AppleSignInDelegate { result in
+                // Clear strong reference after completion
+                self.appleSignInDelegate = nil
+                continuation.resume(with: result)
+            }
+            
+            // Retain delegate to prevent deallocation
+            self.appleSignInDelegate = delegate
+            
+            authorizationController.delegate = delegate
+            authorizationController.presentationContextProvider = delegate
+            authorizationController.performRequests()
+        }
+        
+        // Get Apple ID Token and convert to String
+        guard let appleIDToken = appleCredential.identityToken,
+              let idTokenString = String(data: appleIDToken, encoding: .utf8) else {
+            throw AuthError.tokenError
+        }
+        
+        // Create Firebase credential with fullName for first-time login
+        let firebaseCredential = OAuthProvider.appleCredential(
+            withIDToken: idTokenString,
+            rawNonce: nonce,
+            fullName: appleCredential.fullName
+        )
+        
+        // Execute Firebase sign-in
+        let authResult = try await Auth.auth().signIn(with: firebaseCredential)
+        syncAuthState()  // 先同步狀態並創建 fallback user
+        await loadUserData(uid: authResult.user.uid)  // 後台加載真實數據（不阻塞）
+    }
+    
+    // MARK: - Helper Methods for Apple Sign-In
+    
+    private func randomNonceString(length: Int = 32) -> String {
+        precondition(length > 0)
+        let charset: [Character] = Array("0123456789ABCDEFGHIJKLMNOPQRSTUVXYZabcdefghijklmnopqrstuvwxyz-._")
+        var result = ""
+        var remainingLength = length
+        
+        while remainingLength > 0 {
+            let randoms: [UInt8] = (0..<16).map { _ in
+                var random: UInt8 = 0
+                let errorCode = SecRandomCopyBytes(kSecRandomDefault, 1, &random)
+                if errorCode != errSecSuccess {
+                    fatalError("Unable to generate nonce. SecRandomCopyBytes failed with OSStatus \(errorCode)")
+                }
+                return random
+            }
+            
+            randoms.forEach { random in
+                if remainingLength == 0 {
+                    return
+                }
+                
+                if random < charset.count {
+                    result.append(charset[Int(random)])
+                    remainingLength -= 1
+                }
+            }
+        }
+        
+        return result
+    }
+    
+    private func sha256(_ input: String) -> String {
+        let inputData = Data(input.utf8)
+        let hashedData = SHA256.hash(data: inputData)
+        let hashString = hashedData.compactMap {
+            String(format: "%02x", $0)
+        }.joined()
+        
+        return hashString
+    }
+    
+    // MARK: - Google Sign In
+    
+    /// 獲取 root view controller（穩定的方式）
+    private func topViewController() throws -> UIViewController {
+        guard
+            let scene = UIApplication.shared.connectedScenes
+                .compactMap({ $0 as? UIWindowScene })
+                .first,
+            let root = scene.windows.first?.rootViewController
+        else {
+            throw AuthError.presentationError
+        }
+        
+        return root
+    }
+    
+    func signInWithGoogle() async throws {
+        // 1. 從 Firebase 配置獲取 Web Client ID（官方推薦方式）
+        // Firebase 在 options.clientID 裡返回的就是 Google Sign-In 要用的 Web Client ID
+        guard let webClientID = FirebaseApp.app()?.options.clientID else {
+            print("❌ Google Sign-In: Missing Web Client ID in Firebase configuration")
+            throw AuthError.configurationError
+        }
+        
+        // 2. 配置 Google Sign-In（使用 Web Client ID）
+        let config = GIDConfiguration(clientID: webClientID)
+        GIDSignIn.sharedInstance.configuration = config
+        
+        // 3. 獲取 root view controller（穩定方式）
+        let rootVC = try topViewController()
+        
+        // 4. 執行 Google Sign-In
+        let result = try await GIDSignIn.sharedInstance.signIn(withPresenting: rootVC)
+        
+        // 5. 獲取 ID Token
+        guard let idToken = result.user.idToken?.tokenString else {
+            print("❌ Google Sign-In: Missing ID token")
+            throw AuthError.tokenError
+        }
+        
+        // 6. 創建 Firebase credential
+        let credential = GoogleAuthProvider.credential(
+            withIDToken: idToken,
+            accessToken: result.user.accessToken.tokenString
+        )
+        
+        // 7. 使用 Firebase 登錄
+        let authResult = try await Auth.auth().signIn(with: credential)
+        
+        // 8. 同步狀態並創建 fallback user（立即）
+        syncAuthState()
+        
+        // 9. 加載用戶數據（後台，不阻塞）
+        await loadUserData(uid: authResult.user.uid)
+    }
+    
+    // MARK: - Anonymous Sign In
+    
+    func signInAnonymously() async throws {
+        let authResult = try await Auth.auth().signInAnonymously()
+        syncAuthState()  // 先同步狀態並創建 fallback user
+        await loadUserData(uid: authResult.user.uid)  // 後台加載真實數據（不阻塞）
+    }
+    
+    // MARK: - User Data Management
+    
+    /// 創建本地 fallback 用戶（用於 Firestore 失敗時）
+    private func makeLocalUser(uid: String) -> User {
+        // 獲取今天的日期字符串（用於每日重置）
+        let dateFormatter = DateFormatter()
+        dateFormatter.dateFormat = "yyyy-MM-dd"
+        let todayString = dateFormatter.string(from: Date())
+        
+        return User(
+            id: uid,
+            isPro: false,
+            subscriptionTier: .none,
+            dailyQuotaUsed: 0,
+            dailyQuotaReserved: 0,
+            dailyQuotaLimit: 5,
+            lastDailyResetDate: todayString,
+            freeQuotaUsed: 0,
+            freeQuotaLimit: 5
+        )
+    }
+    
+    private func loadUserData(uid: String) async {
+        do {
+            let document = try await db.collection("users").document(uid).getDocument()
+            
+            if document.exists {
+                if let userData = try? document.data(as: User.self) {
+                    currentUser = userData
+                    print("✅ User data loaded from Firestore")
+                    return
+                }
+            }
+            
+            // 文檔不存在或解析失敗，創建新文檔
+            print("⚠️ User document not found or invalid, creating...")
+            await createUserDocument(uid: uid)
+            
+        } catch {
+            print("❌ Error loading user data: \(error)")
+            // 🔥 關鍵：即使 Firestore 失敗，也設置本地用戶（解鎖 UI）
+            let fallbackUser = makeLocalUser(uid: uid)
+            currentUser = fallbackUser
+            print("⚠️ Using fallback user (Firestore unavailable)")
+            
+            // 後台嘗試創建文檔（不阻塞 UI）
+            Task.detached { [weak self] in
+                await self?.createUserDocument(uid: uid)
+            }
+        }
+    }
+    
+    private func createUserDocument(uid: String) async {
+        let user = makeLocalUser(uid: uid)
+        
+        do {
+            try db.collection("users").document(uid).setData(from: user)
+            // 只有在成功時才更新（避免覆蓋可能的更新）
+            if currentUser == nil || currentUser?.id == uid {
+                currentUser = user
+            }
+            print("✅ User document created in Firestore")
+        } catch {
+            print("❌ Error creating user document: \(error)")
+            // 即使 Firestore 寫失敗，也設置本地用戶
+            if currentUser == nil {
+                currentUser = user
+                print("⚠️ Using local user (Firestore write failed)")
+            }
+        }
+    }
+    
+    // MARK: - Quota Management
+    
+    /// Optimistic 更新配额（用于 UI 立即响应）
+    func optimisticConsumeQuota() {
+        guard var user = currentUser else { return }
+        
+        let isSubscribed = user.isPro && user.subscriptionTier != .none
+        
+        if isSubscribed {
+            // 订阅用户：更新每日配额
+            user.dailyQuotaUsed += 1
+            print("Optimistic quota update: dailyQuotaUsed = \(user.dailyQuotaUsed)")
+        } else {
+            // 未订阅用户：更新免费配额
+            user.freeQuotaUsed += 1
+            print("Optimistic quota update: freeQuotaUsed = \(user.freeQuotaUsed)")
+        }
+        
+        currentUser = user
+    }
+    
+    /// 刷新用户数据（后台同步）
+    func refreshUserData() async {
+        guard let uid = currentUID else { return }
+        await loadUserData(uid: uid)
+    }
+    
+    // MARK: - Account Deletion
+    
+    func deleteAccount() async throws {
+        guard let uid = Auth.auth().currentUser?.uid else {
+            throw AuthError.notAuthenticated
+        }
+        
+        // Call Cloud Function to delete all user data
+        let functions = Functions.functions()
+        let deleteAccountFunction = functions.httpsCallable("deleteUserAccount")
+        
+        do {
+            _ = try await deleteAccountFunction.call(["uid": uid])
+        } catch let error as NSError {
+            // ✅ 處理 NOT FOUND 錯誤（帳號可能已經被刪除）
+            let errorCode = error.domain
+            let errorMessage = error.localizedDescription.lowercased()
+            
+            if errorCode == "FIRFunctionsErrorDomain" && 
+               (errorMessage.contains("not found") || errorMessage.contains("not_found")) {
+                // NOT FOUND = 帳號已經被刪除，視為成功
+                print("Account already deleted or not found, treating as success")
+            } else {
+                throw AccountDeletionError.from(error)
+            }
+        }
+        
+        // 刪除 Auth 記錄（如果是匿名用戶，這會自動處理）
+        if let user = Auth.auth().currentUser, !user.isAnonymous {
+            try? await user.delete()
+        }
+        
+        // Sign out after successful deletion
+        try Auth.auth().signOut()
+        syncAuthState()
+    }
+    
+    // MARK: - Sign Out
+    
+    func signOut() throws {
+        try Auth.auth().signOut()
+        syncAuthState()
+    }
+    
+    // MARK: - Song Signed URL
+    
+    /// 获取歌曲的 Signed URL（用于播放）
+    func getSongSignedUrl(songId: String) async throws -> String {
+        let functions = Functions.functions()
+        let getSignedUrlFunction = functions.httpsCallable("getSongSignedUrl")
+        
+        let result = try await getSignedUrlFunction.call(["songId": songId])
+        
+        guard let data = result.data as? [String: Any],
+              let signedUrl = data["signedUrl"] as? String else {
+            throw NSError(
+                domain: "FirebaseService",
+                code: -1,
+                userInfo: [NSLocalizedDescriptionKey: "Failed to get signed URL"]
+            )
+        }
+        
+        return signedUrl
+    }
+}
+
+// MARK: - Auth Error
+
+enum AuthError: LocalizedError {
+    case tokenError
+    case configurationError
+    case presentationError
+    case notAuthenticated
+    case deletionFailed(String)
+    
+    var errorDescription: String? {
+        switch self {
+        case .tokenError:
+            return "Failed to get authentication token"
+        case .configurationError:
+            return "Firebase configuration error"
+        case .presentationError:
+            return "Unable to present sign-in view"
+        case .notAuthenticated:
+            return "User is not authenticated"
+        case .deletionFailed(let message):
+            return "Account deletion failed: \(message)"
+        }
+    }
+}
+
+// MARK: - Apple Sign In Delegate
+
+class AppleSignInDelegate: NSObject, ASAuthorizationControllerDelegate, ASAuthorizationControllerPresentationContextProviding {
+    private let completion: (Result<ASAuthorizationAppleIDCredential, Error>) -> Void
+    
+    init(completion: @escaping (Result<ASAuthorizationAppleIDCredential, Error>) -> Void) {
+        self.completion = completion
+    }
+    
+    func authorizationController(controller: ASAuthorizationController, didCompleteWithAuthorization authorization: ASAuthorization) {
+        if let appleIDCredential = authorization.credential as? ASAuthorizationAppleIDCredential {
+            completion(.success(appleIDCredential))
+        }
+    }
+    
+    func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: Error) {
+        completion(.failure(error))
+    }
+    
+    func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
+        guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+              let window = windowScene.windows.first else {
+            fatalError("No window available")
+        }
+        return window
+    }
+}
