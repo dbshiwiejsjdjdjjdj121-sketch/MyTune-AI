@@ -13,51 +13,128 @@ struct PlayerView: View {
     @State private var lyricLines: [Song.LyricsLine] = []
     @State private var timerCancellable: AnyCancellable?
     @State private var dragOffset: CGFloat = 0  // ✅ 用于下滑关闭手势
+    @State private var isDraggingProgress: Bool = false  // ✅ 用于跟踪是否正在拖拽进度条
+    @State private var draggedProgress: Double = 0.0  // ✅ 拖拽时的本地进度值（避免与计时器冲突）
+    
+    // ✅ 动态背景状态
+    @State private var ambientOffset1: CGSize = CGSize(width: 0, height: 0)
+    @State private var ambientOffset2: CGSize = CGSize(width: 0, height: 0)
+    @State private var ambientOpacity1: Double = 0.15
+    @State private var ambientOpacity2: Double = 0.12
+    
+    // ✅ 播放按钮呼吸效果
+    @State private var playButtonScale: CGFloat = 1.0
     
     var body: some View {
         ZStack {
-            // ✅ 全屏深色流体渐变背景
-            LinearGradient(
-                colors: [
-                    Color(red: 0.05, green: 0.05, blue: 0.15),  // Midnight Blue
-                    Color(red: 0.1, green: 0.05, blue: 0.2),   // Deep Purple
-                    Color.black
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
+            // ✅ 1. 动态流体背景（最底层）
+            ZStack {
+                // 基础深色渐变
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.05, green: 0.05, blue: 0.15),  // Midnight Blue
+                        Color(red: 0.1, green: 0.05, blue: 0.2),   // Deep Purple
+                        Color.black
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                
+                // ✅ 第一团光晕（深紫）
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [
+                                Color.purple.opacity(ambientOpacity1),
+                                Color.purple.opacity(0)
+                            ],
+                            center: .center,
+                            startRadius: 50,
+                            endRadius: 200
+                        )
+                    )
+                    .frame(width: 400, height: 400)
+                    .offset(ambientOffset1)
+                    .blur(radius: 60)
+                
+                // ✅ 第二团光晕（靛蓝）
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [
+                                Color.blue.opacity(ambientOpacity2),
+                                Color.blue.opacity(0)
+                            ],
+                            center: .center,
+                            startRadius: 50,
+                            endRadius: 200
+                        )
+                    )
+                    .frame(width: 350, height: 350)
+                    .offset(ambientOffset2)
+                    .blur(radius: 50)
+            }
             .ignoresSafeArea()
+            .onAppear {
+                startAmbientAnimation()
+            }
             
             // ✅ 毛玻璃效果层
             Color.black.opacity(0.3)
                 .background(.ultraThinMaterial)
                 .ignoresSafeArea()
             
+            // ✅ 全屏容器化：确保占据全屏高度
             VStack(spacing: 0) {
-                // ✅ 顶部关闭按钮
+                // 1. 顶部操作栏 (Cancel) - 改为图标圆扣样式，更符合 iOS 设计规范
                 HStack {
+                    Spacer()
+                    
                     Button {
                         closePlayer()
                     } label: {
                         Image(systemName: "chevron.down")
-                            .font(.system(size: 20, weight: .semibold))
+                            .font(.system(size: 18, weight: .bold))
                             .foregroundColor(.white.opacity(0.9))
-                            .frame(width: 44, height: 44)
+                            .frame(width: 36, height: 36)
                             .background(.ultraThinMaterial)
                             .clipShape(Circle())
+                            .shadow(color: .black.opacity(0.2), radius: 8, x: 0, y: 2)  // ✅ 增加阴影，提升浮空感
                     }
-                    .padding(.leading, 20)
-                    .padding(.top, 8)
-                    
-                    Spacer()
+                    .padding(.trailing, 20)
+                    .padding(.top, 50)  // ✅ 使用安全区高度
+                    .zIndex(1000)  // ✅ 提高 z-index，确保在最上层
+                    .highPriorityGesture(  // ✅ 仅在按钮上应用高优先级手势
+                        TapGesture()
+                            .onEnded {
+                                closePlayer()
+                            }
+                    )
                 }
-                .padding(.top, 8)
+                .padding(.bottom, 20)
                 
+                // 2. 顶部弹性空间 (权重 1) - 让内容垂直居中
                 Spacer()
                 
-                // ✅ 播放控制区域
-                VStack(spacing: 32) {
-                    // 播放/暂停按钮（更大更精致）
+                // 3. 核心内容区 (播放器 + 歌词)
+                VStack(spacing: 40) {
+                    // ✅ 2. 元数据信息（歌曲标题和流派）
+                    VStack(spacing: 6) {
+                        Text(song.title ?? "A New Soulful Melody")
+                            .font(.system(size: 24, weight: .semibold, design: .rounded))
+                            .foregroundColor(.white)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(2)
+                        
+                        if let genre = song.genre {
+                            Text(genre)
+                                .font(.system(size: 14, weight: .regular, design: .rounded))
+                                .foregroundColor(.white.opacity(0.5))
+                        }
+                    }
+                    .padding(.horizontal, 40)
+                    
+                    // ✅ 播放/暂停按钮（带呼吸光晕）
                     Button {
                         Task {
                             if audioPlayerService.isPlaying {
@@ -67,40 +144,64 @@ struct PlayerView: View {
                             }
                         }
                     } label: {
-                        Image(systemName: audioPlayerService.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                            .font(.system(size: 80, weight: .light))
-                            .foregroundColor(.white)
-                            .shadow(color: .purple.opacity(0.6), radius: 30)
+                        ZStack {
+                            // ✅ 呼吸光晕（多层）
+                            Circle()
+                                .fill(
+                                    RadialGradient(
+                                        colors: [
+                                            Color.purple.opacity(0.3),
+                                            Color.pink.opacity(0.2),
+                                            Color.clear
+                                        ],
+                                        center: .center,
+                                        startRadius: 30,
+                                        endRadius: 80
+                                    )
+                                )
+                                .frame(width: 160, height: 160)
+                                .scaleEffect(playButtonScale)
+                                .blur(radius: 20)
+                            
+                            Image(systemName: audioPlayerService.isPlaying ? "pause.circle.fill" : "play.circle.fill")
+                                .font(.system(size: 80, weight: .light))
+                                .foregroundColor(.white)
+                                .shadow(color: .purple.opacity(0.6), radius: 30)
+                        }
+                    }
+                    .onAppear {
+                        startPlayButtonBreathing()
                     }
                     
-                    // ✅ 进度条和时间显示（更精致）
+                    // ✅ 3. 进度条和时间显示（更精致，更细，半透明白色轨道）
                     VStack(spacing: 12) {
                         // 缓冲进度（半透明）
                         if audioPlayerService.isBuffering {
                             GeometryReader { geometry in
                                 ZStack(alignment: .leading) {
-                                    RoundedRectangle(cornerRadius: 2)
+                                    RoundedRectangle(cornerRadius: 1.5)
                                         .fill(Color.gray.opacity(0.2))
-                                        .frame(height: 3)
+                                        .frame(height: 2)
                                     
-                                    RoundedRectangle(cornerRadius: 2)
+                                    RoundedRectangle(cornerRadius: 1.5)
                                         .fill(Color.white.opacity(0.3))
-                                        .frame(width: geometry.size.width * audioPlayerService.bufferingProgress, height: 3)
+                                        .frame(width: geometry.size.width * audioPlayerService.bufferingProgress, height: 2)
                                 }
                             }
-                            .frame(height: 3)
+                            .frame(height: 2)
                         }
                         
-                        // 播放进度条（细且精致）
+                        // 播放进度条（细且精致，支持拖拽）
                         GeometryReader { geometry in
                             ZStack(alignment: .leading) {
-                                // 背景轨道
-                                RoundedRectangle(cornerRadius: 2)
-                                    .fill(Color.white.opacity(0.2))
-                                    .frame(height: 3)
+                                // ✅ 背景轨道（半透明白）
+                                RoundedRectangle(cornerRadius: 1.5)
+                                    .fill(Color.white.opacity(0.15))
+                                    .frame(height: 2)
                                 
                                 // 播放进度（渐变）
-                                RoundedRectangle(cornerRadius: 2)
+                                // ✅ 关键修复：拖拽时使用 draggedProgress，否则使用 playbackProgress
+                                RoundedRectangle(cornerRadius: 1.5)
                                     .fill(
                                         LinearGradient(
                                             colors: [.purple, .pink],
@@ -108,14 +209,38 @@ struct PlayerView: View {
                                             endPoint: .trailing
                                         )
                                     )
-                                    .frame(width: geometry.size.width * audioPlayerService.playbackProgress, height: 3)
+                                    .frame(
+                                        width: geometry.size.width * (isDraggingProgress ? draggedProgress : audioPlayerService.playbackProgress),
+                                        height: 2
+                                    )
                             }
+                            .contentShape(Rectangle())  // ✅ 使整个区域可交互
+                            .gesture(
+                                DragGesture(minimumDistance: 0)
+                                    .onChanged { value in
+                                        // ✅ 标记正在拖拽，并更新本地进度值（不更新服务端，避免与计时器冲突）
+                                        isDraggingProgress = true
+                                        draggedProgress = max(0, min(1, value.location.x / geometry.size.width))
+                                    }
+                                    .onEnded { value in
+                                        // ✅ 拖拽结束，执行跳转并重置状态
+                                        let progress = max(0, min(1, value.location.x / geometry.size.width))
+                                        audioPlayerService.seek(to: progress)
+                                        isDraggingProgress = false
+                                        draggedProgress = 0.0
+                                    }
+                            )
                         }
-                        .frame(height: 3)
+                        .frame(height: 20)  // ✅ 增加高度以便拖拽（视觉上仍然是2，但交互区域更大）
                         
                         // 时间显示
                         HStack {
-                            Text(formatTime(audioPlayerService.currentTime))
+                            // ✅ 拖拽时显示拖拽位置对应的时间，否则显示当前播放时间
+                            Text(formatTime(
+                                isDraggingProgress
+                                    ? (audioPlayerService.duration * draggedProgress)
+                                    : audioPlayerService.currentTime
+                            ))
                                 .font(.system(size: 14, weight: .medium, design: .monospaced))
                                 .foregroundColor(.white.opacity(0.7))
                             Spacer()
@@ -126,16 +251,16 @@ struct PlayerView: View {
                     }
                     .padding(.horizontal, 40)
                     
-                    // ✅ 歌词显示区域（单行聚焦 + 逐字染色）
+                    // ✅ 4. 歌词显示区域（沉浸式，行间距 1.5 倍，单行聚焦 + 逐字染色）
                     ScrollViewReader { proxy in
                         ScrollView {
                             VStack(spacing: 0) {
-                                // 上一行（淡化）
+                                // 上一行（模糊 + 低透明度）
                                 if let previousLine = getPreviousLine() {
                                     lyricLineView(line: previousLine, isActive: false, isPrevious: true)
                                         .id("previous")
                                         .frame(minHeight: 80)  // ✅ 固定最小高度，防止重叠
-                                        .padding(.bottom, 40)
+                                        .padding(.bottom, 60)  // ✅ 行间距 1.5 倍（40 * 1.5 = 60）
                                 }
                                 
                                 // 当前行（聚焦，大字体）
@@ -144,28 +269,42 @@ struct PlayerView: View {
                                         .id("current")
                                         .frame(minHeight: 120)  // ✅ 固定最小高度，确保足够空间
                                         .padding(.vertical, 60)  // ✅ 足够的垂直间距，防止重叠
+                                } else if audioPlayerService.isDownloading {
+                                    // ✅ 下载中状态
+                                    VStack(spacing: 12) {
+                                        ProgressView()
+                                            .tint(.white)
+                                            .scaleEffect(1.2)
+                                        Text("Lyra is fetching this memory for you...")
+                                            .font(.system(size: 20, weight: .medium))
+                                            .foregroundColor(.white.opacity(0.7))
+                                    }
+                                    .id("downloading")
+                                    .frame(minHeight: 120)
+                                    .padding(.vertical, 60)
                                 } else if !lyricLines.isEmpty {
-                                    // 等待开始
-                                    Text("Lyra is warming up her voice...")
-                                        .font(.system(size: 24, weight: .medium))
-                                        .foregroundColor(.white.opacity(0.5))
-                                        .id("waiting")
-                                        .frame(minHeight: 120)
-                                        .padding(.vertical, 60)
+                                    // ✅ 直接显示第一行歌词，而不是显示提示
+                                    if let firstLine = lyricLines.first {
+                                        lyricLineView(line: firstLine, isActive: false, isPrevious: false)
+                                            .id("first")
+                                            .frame(minHeight: 120)
+                                            .padding(.vertical, 60)
+                                            .opacity(0.5)  // 半透明，表示还未开始
+                                    }
                                 }
                                 
-                                // 下一行（淡化）
+                                // 下一行（模糊 + 低透明度）
                                 if let nextLine = getNextLine() {
                                     lyricLineView(line: nextLine, isActive: false, isPrevious: false)
                                         .id("next")
                                         .frame(minHeight: 80)  // ✅ 固定最小高度，防止重叠
-                                        .padding(.top, 40)
+                                        .padding(.top, 60)  // ✅ 行间距 1.5 倍
                                 }
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.horizontal, 32)
                         }
-                        .frame(height: 350)  // ✅ 固定高度，确保不会挤压
+                        .frame(height: 250)  // ✅ 固定最大高度，防止无限拉长
                         .onChange(of: currentLyricLine?.text) { _, _ in
                             withAnimation(.spring(response: 0.6, dampingFraction: 0.8)) {
                                 proxy.scrollTo("current", anchor: .center)
@@ -173,21 +312,33 @@ struct PlayerView: View {
                         }
                     }
                 }
-                .padding(.bottom, 100)  // ✅ 距离底部导航栏的距离
                 
+                // 4. 底部弹性空间 (权重 1.2 - 稍微大一点点，让内容略微偏上，视觉更平衡)
                 Spacer()
+                    .frame(minHeight: 0)  // ✅ 允许收缩，但优先分配空间
+                
+                // 5. 底部安全留白
+                Color.clear
+                    .frame(height: 60)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)  // ✅ 确保占据全屏
         }
         .offset(y: dragOffset)  // ✅ 下滑关闭手势
         .gesture(
-            DragGesture()
+            DragGesture(minimumDistance: 10)  // ✅ 保持最小距离，避免误触
                 .onChanged { value in
+                    // ✅ 如果正在拖拽进度条，不响应下滑手势
+                    guard !isDraggingProgress else { return }
+                    // ✅ 移除全局排除区域，让整个屏幕都可以下滑关闭
                     // 只允许向下滑动
                     if value.translation.height > 0 {
                         dragOffset = value.translation.height
                     }
                 }
                 .onEnded { value in
+                    // ✅ 如果正在拖拽进度条，不响应下滑手势
+                    guard !isDraggingProgress else { return }
+                    // ✅ 移除全局排除区域检查，按钮的高优先级手势会处理按钮区域的点击
                     // 如果下滑超过 100 点，关闭播放器
                     if value.translation.height > 100 {
                         closePlayer()
@@ -212,9 +363,9 @@ struct PlayerView: View {
         }
     }
     
-    // MARK: - Lyric Line View (单行聚焦 + 逐字染色)
+    // MARK: - Lyric Line View (增强版：发光效果 + 模糊)
     
-    /// 歌词行视图（支持逐字染色）
+    /// 歌词行视图（支持逐字染色 + 发光效果）
     @ViewBuilder
     private func lyricLineView(line: Song.LyricsLine, isActive: Bool, isPrevious: Bool) -> some View {
         if let words = line.words, !words.isEmpty {
@@ -232,13 +383,22 @@ struct PlayerView: View {
                                 ? .white  // ✅ 当前唱到的单词：纯白色
                                 : (isActive ? .white.opacity(0.3) : .white.opacity(0.2))  // ✅ 未唱到的单词：半透明
                         )
+                        // ✅ 当前单词发光效果
+                        .shadow(
+                            color: isActive && isWordActive(word)
+                                ? .white.opacity(0.5)
+                                : .clear,
+                            radius: 10
+                        )
                         .fixedSize(horizontal: false, vertical: true)  // ✅ 自动换行，不挤压
                         .animation(.easeInOut(duration: 0.15), value: highlightedWordIndex)
                 }
             }
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
-            .opacity(isActive ? 1.0 : (isPrevious ? 0.2 : 0.3))  // ✅ 淡化上下文
+            .opacity(isActive ? 1.0 : (isPrevious ? 0.2 : 0.2))  // ✅ 淡化上下文
+            // ✅ 非当前行增加模糊
+            .blur(radius: isActive ? 0 : 2)
         } else {
             // 如果没有单词时间戳，显示整行
             Text(line.text)
@@ -246,11 +406,46 @@ struct PlayerView: View {
                     size: isActive ? 32 : (isPrevious ? 20 : 24),
                     weight: isActive ? .bold : .medium
                 ))
-                .foregroundColor(isActive ? .white : .white.opacity(isPrevious ? 0.2 : 0.3))
+                .foregroundColor(isActive ? .white : .white.opacity(isPrevious ? 0.2 : 0.2))
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)  // ✅ 自动换行
                 .frame(maxWidth: .infinity)
-                .opacity(isActive ? 1.0 : (isPrevious ? 0.2 : 0.3))
+                .opacity(isActive ? 1.0 : (isPrevious ? 0.2 : 0.2))
+                // ✅ 非当前行增加模糊
+                .blur(radius: isActive ? 0 : 2)
+        }
+    }
+    
+    // MARK: - 动画方法
+    
+    // ✅ 动态背景动画
+    private func startAmbientAnimation() {
+        // 第一团光晕：缓慢移动
+        withAnimation(
+            .easeInOut(duration: 8.0)
+            .repeatForever(autoreverses: true)
+        ) {
+            ambientOffset1 = CGSize(width: 100, height: 80)
+            ambientOpacity1 = 0.25
+        }
+        
+        // 第二团光晕：反向移动
+        withAnimation(
+            .easeInOut(duration: 10.0)
+            .repeatForever(autoreverses: true)
+        ) {
+            ambientOffset2 = CGSize(width: -80, height: -100)
+            ambientOpacity2 = 0.18
+        }
+    }
+    
+    // ✅ 播放按钮呼吸动画
+    private func startPlayButtonBreathing() {
+        withAnimation(
+            .easeInOut(duration: 2.5)
+            .repeatForever(autoreverses: true)
+        ) {
+            playButtonScale = 1.15
         }
     }
     

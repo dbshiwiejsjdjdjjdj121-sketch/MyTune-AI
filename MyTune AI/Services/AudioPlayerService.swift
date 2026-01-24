@@ -31,6 +31,9 @@ final class AudioPlayerService {
     /// 是否正在缓冲 - 新增：用于显示加载状态
     private(set) var isBuffering = false
     
+    /// 是否正在下载（云端歌曲播放前）
+    private(set) var isDownloading = false
+    
     // MARK: - Private Components
     
     private var avPlayer: AVPlayer?
@@ -51,16 +54,70 @@ final class AudioPlayerService {
     /// 配置 Audio Session 类别
     private func setupAudioSessionCategory() {
         do {
-            try audioSession.setCategory(.playback, mode: .default, options: [])
+            // ✅ 先尝试停用（如果已经激活），避免冲突
+            try? audioSession.setActive(false)
+            
+            // ✅ 尝试不使用任何 options（最保守的方案）
+            // .playback 类别默认支持蓝牙，不需要显式指定
+            try audioSession.setCategory(
+                .playback,
+                mode: .default,
+                options: []
+            )
         } catch {
-            print("⚠️ Failed to setup audio session category: \(error)")
+            // ✅ 如果失败，尝试使用 .allowBluetoothA2DP
+            Logger.warning("Failed with empty options, trying .allowBluetoothA2DP...", category: "AudioPlayerService")
+            do {
+                try audioSession.setCategory(
+                    .playback,
+                    mode: .default,
+                    options: [.allowBluetoothA2DP]
+                )
+            } catch {
+                Logger.error("Failed to setup audio session category: \(error.localizedDescription)", category: "AudioPlayerService")
+                if let nsError = error as NSError? {
+                    Logger.debug("Domain: \(nsError.domain), Code: \(nsError.code)", category: "AudioPlayerService")
+                }
+            }
         }
     }
     
     /// 激活/停用 Audio Session
     private func setupAudioSession(active: Bool) throws {
         if active {
-            try audioSession.setActive(true)
+            do {
+                // ✅ 先尝试停用（如果已经激活），避免冲突
+                try? audioSession.setActive(false)
+                
+                // ✅ 尝试不使用任何 options（最保守的方案）
+                // .playback 类别默认支持蓝牙，不需要显式指定
+                try audioSession.setCategory(
+                    .playback,
+                    mode: .default,
+                    options: []
+                )
+                
+                // ✅ 激活 Audio Session
+                try audioSession.setActive(true)
+            } catch {
+                // ✅ 如果失败，尝试使用 .allowBluetoothA2DP
+                Logger.warning("Failed with empty options, trying .allowBluetoothA2DP...", category: "AudioPlayerService")
+                do {
+                    try? audioSession.setActive(false)
+                    try audioSession.setCategory(
+                        .playback,
+                        mode: .default,
+                        options: [.allowBluetoothA2DP]
+                    )
+                    try audioSession.setActive(true)
+                } catch {
+                    Logger.error("Failed to setup audio session: \(error.localizedDescription)", category: "AudioPlayerService")
+                    if let nsError = error as NSError? {
+                        Logger.debug("Domain: \(nsError.domain), Code: \(nsError.code)", category: "AudioPlayerService")
+                    }
+                    throw error
+                }
+            }
         } else {
             try audioSession.setActive(false, options: .notifyOthersOnDeactivation)
         }
@@ -72,9 +129,21 @@ final class AudioPlayerService {
     /// - Parameter song: 歌曲对象
     /// - Throws: AudioPlayerError
     func play(song: Song) async throws {
+        // ✅ 第一步：打印歌曲信息用于调试
+        Logger.debug("Attempting to play song: ID=\(song.id), URL=\(song.generatedAudioUrl), Status=\(song.status)", category: "AudioPlayerService")
+        
         // 如果正在播放同一首歌，则暂停
         if currentSongId == song.id && isPlaying {
             pause()
+            return
+        }
+        
+        // ✅ 如果当前歌曲ID相同但不在播放状态（暂停状态），直接继续播放
+        if currentSongId == song.id && !isPlaying, let player = avPlayer {
+            player.play()
+            isPlaying = true
+            startProgressTimer()
+            Logger.info("Resumed playback", category: "AudioPlayerService")
             return
         }
         
@@ -84,23 +153,118 @@ final class AudioPlayerService {
         }
         
         // 激活 Audio Session
-        try setupAudioSession(active: true)
+        do {
+            try setupAudioSession(active: true)
+        } catch {
+            Logger.error("Failed to activate audio session: \(error.localizedDescription)", category: "AudioPlayerService")
+            if let nsError = error as NSError? {
+                Logger.debug("Domain: \(nsError.domain), Code: \(nsError.code)", category: "AudioPlayerService")
+            }
+            throw error
+        }
         
-        // 1. 优先尝试本地文件
-        if let localURL = libraryService.getLocalSongURL(song.id),
+        // 1. 优先尝试本地文件（离线播放）
+        if let localURL = libraryService.getLocalSongURL(songId: song.id),
            FileManager.default.fileExists(atPath: localURL.path) {
-            print("📁 [AudioPlayer] Using local file: \(localURL.path)")
-            try await playLocalFile(url: localURL, songId: song.id)
+            Logger.info("Using local file (offline): \(localURL.path)", category: "AudioPlayerService")
+            // ✅ 更新访问时间（LRU）
+            libraryService.updateSongAccessTime(song.id)
+            // ✅ 记录离线播放事件
+            AnalyticsService.shared.logPlaybackStarted(songId: song.id, isOffline: true)
+            do {
+                try await playLocalFile(url: localURL, songId: song.id)
+            } catch {
+                Logger.error("Failed to play local file: \(localURL.path), Error: \(error.localizedDescription)", category: "AudioPlayerService")
+                throw error
+            }
             return
         }
         
-        // 2. 如果没有本地文件，尝试流式播放远程 URL
-        print("🌐 [AudioPlayer] Local file not found, attempting streaming playback...")
-        try await playRemoteStream(song: song)
+        // 2. 检查网络连接
+        let networkMonitor = NetworkMonitor.shared
+        if !networkMonitor.isConnected {
+            Logger.warning("Network unavailable", category: "AudioPlayerService")
+            throw AudioPlayerError.networkUnavailable
+        }
+        
+        // ✅ 3. 如果没有本地文件，先尝试下载（智能播放）
+        Logger.debug("Song is in cloud, downloading for playback...", category: "AudioPlayerService")
+        isDownloading = true
+        defer { isDownloading = false }
+        
+        do {
+            // 尝试下载到本地
+            try await libraryService.downloadSongOnDemand(song)
+            
+            // 下载成功后，使用本地文件播放
+            if let localURL = libraryService.getLocalSongURL(songId: song.id),
+               FileManager.default.fileExists(atPath: localURL.path) {
+                Logger.info("Downloaded and playing from local: \(localURL.path)", category: "AudioPlayerService")
+                // ✅ 更新访问时间（LRU）
+                libraryService.updateSongAccessTime(song.id)
+                // ✅ 记录在线播放事件（但已下载到本地）
+                AnalyticsService.shared.logPlaybackStarted(songId: song.id, isOffline: false)
+                do {
+                    try await playLocalFile(url: localURL, songId: song.id)
+                } catch {
+                    Logger.error("Failed to play downloaded file: \(localURL.path), Error: \(error.localizedDescription)", category: "AudioPlayerService")
+                    throw error
+                }
+                return
+            }
+        } catch {
+            Logger.warning("Download failed, falling back to streaming: \(error.localizedDescription)", category: "AudioPlayerService")
+            if let nsError = error as NSError? {
+                Logger.debug("Domain: \(nsError.domain), Code: \(nsError.code)", category: "AudioPlayerService")
+            }
+            // 下载失败，继续使用流式播放
+        }
+        
+        // 4. 如果下载失败或超时，使用流式播放
+        Logger.info("Streaming from cloud...", category: "AudioPlayerService")
+        // ✅ 记录在线播放事件
+        AnalyticsService.shared.logPlaybackStarted(songId: song.id, isOffline: false)
+        do {
+            try await playRemoteStream(song: song)
+        } catch {
+            Logger.error("Failed to stream from cloud: Song ID=\(song.id), URL=\(song.generatedAudioUrl), Error=\(error.localizedDescription)", category: "AudioPlayerService")
+            throw error
+        }
+        
+        // ✅ 5. 流式播放成功后，后台下载到本地（供下次离线使用）
+        Task {
+            try? await libraryService.downloadSongOnDemand(song)
+        }
     }
     
     /// 播放本地文件（使用 AVPlayer 以保持一致性）
     private func playLocalFile(url: URL, songId: String) async throws {
+        // ✅ 第一步：验证文件是否存在
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            Logger.error("Local file not found: \(url.path)", category: "AudioPlayerService")
+            // ✅ 清理损坏的文件记录（如果存在）
+            if let localURL = libraryService.getLocalSongURL(songId: songId) {
+                try? FileManager.default.removeItem(at: localURL)
+                Logger.info("Removed corrupted local file: \(localURL.path)", category: "AudioPlayerService")
+            }
+            throw AudioPlayerError.fileNotFound
+        }
+        
+        // ✅ 第二步：验证文件大小（防止损坏的文件）
+        if let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+           let fileSize = attributes[.size] as? Int64 {
+            if fileSize < 10_000 {
+                Logger.warning("Local file too small (possibly corrupted): \(url.path) (\(fileSize) bytes)", category: "AudioPlayerService")
+                // ✅ 清理损坏的文件
+                try? FileManager.default.removeItem(at: url)
+                Logger.info("Removed corrupted local file: \(url.path)", category: "AudioPlayerService")
+                throw AudioPlayerError.fileNotFound
+            }
+            Logger.debug("Local file size: \(fileSize) bytes", category: "AudioPlayerService")
+        }
+        
+        Logger.info("Playing local file: \(url.path)", category: "AudioPlayerService")
+        
         let playerItem = AVPlayerItem(url: url)
         setupPlayerItem(playerItem, songId: songId)
         
@@ -108,28 +272,68 @@ final class AudioPlayerService {
         self.avPlayer = player
         self.currentSongId = songId
         
+        // ✅ 明确设置音量为最大
+        player.volume = 1.0
+        
         // 等待资源加载
-        try await waitForPlayerItemReady(playerItem)
+        do {
+            try await waitForPlayerItemReady(playerItem)
+        } catch {
+            Logger.error("Failed to wait for player item ready (local file): \(url.path), Error: \(error.localizedDescription)", category: "AudioPlayerService")
+            if let nsError = error as NSError? {
+                Logger.debug("Domain: \(nsError.domain), Code: \(nsError.code)", category: "AudioPlayerService")
+            }
+            // ✅ 如果播放失败，可能是文件损坏，尝试清理
+            try? FileManager.default.removeItem(at: url)
+            Logger.info("Removed corrupted local file after playback failure: \(url.path)", category: "AudioPlayerService")
+            throw error
+        }
         
         // 开始播放
         player.play()
         isPlaying = true
         startProgressTimer()  // ✅ 启动进度计时器
         
-        print("✅ [AudioPlayer] Started playing local file: \(songId)")
+        Logger.info("Started playing local file: \(songId)", category: "AudioPlayerService")
     }
     
     /// 流式播放远程 URL（支持边下载边播放）
     private func playRemoteStream(song: Song) async throws {
+        // ✅ 第一步：打印原始 URL 用于调试
+        Logger.debug("Original generatedAudioUrl: \(song.generatedAudioUrl)", category: "AudioPlayerService")
+        
         // 从 Firebase Storage 获取 downloadURL
         let storageRef = storage.reference().child(song.generatedAudioUrl)
-        let remoteURL: URL
+        var remoteURL: URL
         
         do {
             remoteURL = try await storageRef.downloadURL()
-            print("🌐 [AudioPlayer] Remote URL: \(remoteURL.absoluteString)")
+            Logger.debug("Remote URL: \(remoteURL.absoluteString)", category: "AudioPlayerService")
+            
+            // ✅ 第二步：验证 URL 格式（检查是否有 "https:/" 少斜杠的情况）
+            let urlString = remoteURL.absoluteString
+            if urlString.contains("https:/") && !urlString.contains("https://") {
+                Logger.error("CRITICAL: Malformed URL detected (missing slash): \(urlString)", category: "AudioPlayerService")
+                // 尝试修复
+                let fixedURLString = urlString.replacingOccurrences(of: "https:/", with: "https://")
+                if let fixedURL = URL(string: fixedURLString) {
+                    Logger.info("Fixed URL: \(fixedURLString)", category: "AudioPlayerService")
+                    remoteURL = fixedURL
+                } else {
+                    throw AudioPlayerError.fileNotFound
+                }
+            }
         } catch {
-            print("❌ [AudioPlayer] Failed to get download URL: \(error)")
+            Logger.error("Failed to get download URL: \(error.localizedDescription)", category: "AudioPlayerService")
+            if let nsError = error as NSError? {
+                Logger.debug("Domain: \(nsError.domain), Code: \(nsError.code)", category: "AudioPlayerService")
+            }
+            throw AudioPlayerError.fileNotFound
+        }
+        
+        // ✅ 第三步：创建 PlayerItem 前再次验证 URL
+        guard remoteURL.scheme == "http" || remoteURL.scheme == "https" else {
+            Logger.error("Invalid URL scheme: \(remoteURL.scheme ?? "nil")", category: "AudioPlayerService")
             throw AudioPlayerError.fileNotFound
         }
         
@@ -141,15 +345,26 @@ final class AudioPlayerService {
         self.avPlayer = player
         self.currentSongId = song.id
         
+        // ✅ 明确设置音量为最大
+        player.volume = 1.0
+        
         // 等待资源加载（至少缓冲一些数据）
-        try await waitForPlayerItemReady(playerItem)
+        do {
+            try await waitForPlayerItemReady(playerItem)
+        } catch {
+            Logger.error("Failed to wait for player item ready: \(error.localizedDescription)", category: "AudioPlayerService")
+            if let nsError = error as NSError? {
+                Logger.debug("Domain: \(nsError.domain), Code: \(nsError.code)", category: "AudioPlayerService")
+            }
+            throw error
+        }
         
         // 开始播放（会自动继续缓冲）
         player.play()
         isPlaying = true
-        startProgressTimer()  // ✅ 启动进度计时器
+        startProgressTimer()
         
-        print("✅ [AudioPlayer] Started streaming playback: \(song.id)")
+        Logger.info("Started streaming playback: \(song.id)", category: "AudioPlayerService")
         
         // 后台继续下载到本地（可选，不阻塞播放）
         Task {
@@ -206,12 +421,15 @@ final class AudioPlayerService {
         
         if item.status == .failed {
             let error = item.error ?? NSError(domain: "AudioPlayer", code: -1, userInfo: [NSLocalizedDescriptionKey: "Player item failed to load"])
-            print("❌ [AudioPlayer] Player item failed: \(error)")
+            Logger.error("Player item failed: \(error.localizedDescription)", category: "AudioPlayerService")
+            if let nsError = error as NSError? {
+                Logger.debug("Domain: \(nsError.domain), Code: \(nsError.code)", category: "AudioPlayerService")
+            }
             throw AudioPlayerError.playbackFailed
         }
         
         if item.status != .readyToPlay {
-            print("⚠️ [AudioPlayer] Player item not ready after \(Double(attempts) * 0.1) seconds")
+            Logger.warning("Player item not ready after \(Double(attempts) * 0.1) seconds, Status: \(item.status.rawValue)", category: "AudioPlayerService")
             // 即使未完全就绪，也尝试播放（流式播放可能边播边加载）
         }
         
@@ -222,15 +440,22 @@ final class AudioPlayerService {
     private func handlePlayerItemStatusChange(_ item: AVPlayerItem) {
         switch item.status {
         case .readyToPlay:
-            print("✅ [AudioPlayer] Player item ready to play")
+            Logger.info("Player item ready to play", category: "AudioPlayerService")
             updateDuration(from: item)
             isBuffering = false
         case .failed:
-            print("❌ [AudioPlayer] Player item failed: \(item.error?.localizedDescription ?? "Unknown error")")
+            if let error = item.error {
+                Logger.error("Player item failed: \(error.localizedDescription)", category: "AudioPlayerService")
+                if let nsError = error as NSError? {
+                    Logger.debug("Domain: \(nsError.domain), Code: \(nsError.code)", category: "AudioPlayerService")
+                }
+            } else {
+                Logger.debug("No error object available", category: "AudioPlayerService")
+            }
             isBuffering = false
             stop()
         case .unknown:
-            print("⏳ [AudioPlayer] Player item status: unknown (loading...)")
+            Logger.debug("Player item status: unknown (loading...)", category: "AudioPlayerService")
             isBuffering = true
         @unknown default:
             break
@@ -278,7 +503,7 @@ final class AudioPlayerService {
         isPlaying = false
         stopProgressTimer()
         
-        print("⏸️ [AudioPlayer] Paused playback")
+        Logger.info("Paused playback", category: "AudioPlayerService")
     }
     
     /// 停止播放
@@ -312,7 +537,7 @@ final class AudioPlayerService {
         // 释放 Audio Session
         try? setupAudioSession(active: false)
         
-        print("⏹️ [AudioPlayer] Stopped playback")
+        Logger.info("Stopped playback", category: "AudioPlayerService")
     }
     
     /// 跳转到指定进度
@@ -335,7 +560,7 @@ final class AudioPlayerService {
                 if completed {
                     self?.currentTime = targetTime.seconds
                     self?.playbackProgress = clampedProgress
-                    print("⏩ [AudioPlayer] Seeked to \(Int(clampedProgress * 100))%")
+                    Logger.debug("Seeked to \(Int(clampedProgress * 100))%", category: "AudioPlayerService")
                 }
             }
         }
@@ -377,8 +602,12 @@ final class AudioPlayerService {
     // MARK: - Playback Completion
     
     private func handlePlaybackFinished() {
+        // ✅ 记录播放完成事件
+        if let songId = currentSongId {
+            AnalyticsService.shared.logPlaybackCompleted(songId: songId, duration: duration)
+        }
         stop()
-        print("✅ [AudioPlayer] Playback finished")
+        Logger.info("Playback finished", category: "AudioPlayerService")
     }
     
     // MARK: - Cleanup
@@ -394,6 +623,7 @@ final class AudioPlayerService {
 enum AudioPlayerError: LocalizedError {
     case fileNotFound
     case playbackFailed
+    case networkUnavailable  // ✅ 新增：网络不可用错误
     
     var errorDescription: String? {
         switch self {
@@ -401,6 +631,8 @@ enum AudioPlayerError: LocalizedError {
             return "Audio file not found. Please ensure the song is downloaded or check your network connection."
         case .playbackFailed:
             return "Failed to play audio. Please try again."
+        case .networkUnavailable:
+            return "Network unavailable. Please download the song first or check your internet connection."
         }
     }
 }

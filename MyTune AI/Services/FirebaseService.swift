@@ -109,7 +109,7 @@ final class FirebaseService {
         if currentUser == nil {
             let fallbackUser = makeLocalUser(uid: user.uid)
             currentUser = fallbackUser
-            print("✅ Created fallback user immediately after auth success")
+            Logger.info("Created fallback user immediately after auth success", category: "FirebaseService")
         }
     }
     
@@ -169,6 +169,9 @@ final class FirebaseService {
         let authResult = try await Auth.auth().signIn(with: firebaseCredential)
         syncAuthState()  // 先同步狀態並創建 fallback user
         await loadUserData(uid: authResult.user.uid)  // 後台加載真實數據（不阻塞）
+        
+        // ✅ 登录后同步 RevenueCat 订阅状态到 Firestore
+        await RevenueCatService.shared.syncAppUserID()
     }
     
     // MARK: - Helper Methods for Apple Sign-In
@@ -234,7 +237,7 @@ final class FirebaseService {
         // 1. 從 Firebase 配置獲取 Web Client ID（官方推薦方式）
         // Firebase 在 options.clientID 裡返回的就是 Google Sign-In 要用的 Web Client ID
         guard let webClientID = FirebaseApp.app()?.options.clientID else {
-            print("❌ Google Sign-In: Missing Web Client ID in Firebase configuration")
+            Logger.error("Google Sign-In: Missing Web Client ID in Firebase configuration", category: "FirebaseService")
             throw AuthError.configurationError
         }
         
@@ -250,7 +253,7 @@ final class FirebaseService {
         
         // 5. 獲取 ID Token
         guard let idToken = result.user.idToken?.tokenString else {
-            print("❌ Google Sign-In: Missing ID token")
+            Logger.error("Google Sign-In: Missing ID token", category: "FirebaseService")
             throw AuthError.tokenError
         }
         
@@ -264,6 +267,11 @@ final class FirebaseService {
         let authResult = try await Auth.auth().signIn(with: credential)
         
         // 8. 同步狀態並創建 fallback user（立即）
+        syncAuthState()
+        await loadUserData(uid: authResult.user.uid)
+        
+        // ✅ 登录后同步 RevenueCat 订阅状态到 Firestore
+        await RevenueCatService.shared.syncAppUserID()
         syncAuthState()
         
         // 9. 加載用戶數據（後台，不阻塞）
@@ -296,7 +304,8 @@ final class FirebaseService {
             dailyQuotaLimit: 5,
             lastDailyResetDate: todayString,
             freeQuotaUsed: 0,
-            freeQuotaLimit: 5
+            freeQuotaLimit: 5,
+            hasSeenOnboarding: false
         )
     }
     
@@ -307,21 +316,21 @@ final class FirebaseService {
             if document.exists {
                 if let userData = try? document.data(as: User.self) {
                     currentUser = userData
-                    print("✅ User data loaded from Firestore")
+                    Logger.info("User data loaded from Firestore", category: "FirebaseService")
                     return
                 }
             }
             
             // 文檔不存在或解析失敗，創建新文檔
-            print("⚠️ User document not found or invalid, creating...")
+            Logger.warning("User document not found or invalid, creating...", category: "FirebaseService")
             await createUserDocument(uid: uid)
             
         } catch {
-            print("❌ Error loading user data: \(error)")
+            Logger.error(error, category: "FirebaseService")
             // 🔥 關鍵：即使 Firestore 失敗，也設置本地用戶（解鎖 UI）
             let fallbackUser = makeLocalUser(uid: uid)
             currentUser = fallbackUser
-            print("⚠️ Using fallback user (Firestore unavailable)")
+            Logger.warning("Using fallback user (Firestore unavailable)", category: "FirebaseService")
             
             // 後台嘗試創建文檔（不阻塞 UI）
             Task.detached { [weak self] in
@@ -339,13 +348,13 @@ final class FirebaseService {
             if currentUser == nil || currentUser?.id == uid {
                 currentUser = user
             }
-            print("✅ User document created in Firestore")
+            Logger.info("User document created in Firestore", category: "FirebaseService")
         } catch {
-            print("❌ Error creating user document: \(error)")
+            Logger.error(error, category: "FirebaseService")
             // 即使 Firestore 寫失敗，也設置本地用戶
             if currentUser == nil {
                 currentUser = user
-                print("⚠️ Using local user (Firestore write failed)")
+                Logger.warning("Using local user (Firestore write failed)", category: "FirebaseService")
             }
         }
     }
@@ -361,11 +370,11 @@ final class FirebaseService {
         if isSubscribed {
             // 订阅用户：更新每日配额
             user.dailyQuotaUsed += 1
-            print("Optimistic quota update: dailyQuotaUsed = \(user.dailyQuotaUsed)")
+            Logger.debug("Optimistic quota update: dailyQuotaUsed = \(user.dailyQuotaUsed)", category: "FirebaseService")
         } else {
             // 未订阅用户：更新免费配额
             user.freeQuotaUsed += 1
-            print("Optimistic quota update: freeQuotaUsed = \(user.freeQuotaUsed)")
+            Logger.debug("Optimistic quota update: freeQuotaUsed = \(user.freeQuotaUsed)", category: "FirebaseService")
         }
         
         currentUser = user
@@ -375,6 +384,33 @@ final class FirebaseService {
     func refreshUserData() async {
         guard let uid = currentUID else { return }
         await loadUserData(uid: uid)
+    }
+    
+    // MARK: - Onboarding Management
+    
+    /// 标记用户已完成 onboarding（更新 Firestore 和本地状态）
+    func markOnboardingComplete() async {
+        guard let uid = currentUID else {
+            Logger.warning("Cannot mark onboarding complete: no user ID", category: "FirebaseService")
+            return
+        }
+        
+        // 乐观更新本地状态
+        if var user = currentUser {
+            user.hasSeenOnboarding = true
+            currentUser = user
+        }
+        
+        // 更新 Firestore
+        do {
+            try await db.collection("users").document(uid).updateData([
+                "hasSeenOnboarding": true
+            ])
+            Logger.info("Onboarding status updated in Firestore", category: "FirebaseService")
+        } catch {
+            Logger.error(error, category: "FirebaseService")
+            // 即使 Firestore 更新失败，本地状态已更新，用户体验不受影响
+        }
     }
     
     // MARK: - Account Deletion
@@ -398,7 +434,7 @@ final class FirebaseService {
             if errorCode == "FIRFunctionsErrorDomain" && 
                (errorMessage.contains("not found") || errorMessage.contains("not_found")) {
                 // NOT FOUND = 帳號已經被刪除，視為成功
-                print("Account already deleted or not found, treating as success")
+                Logger.info("Account already deleted or not found, treating as success", category: "FirebaseService")
             } else {
                 throw AccountDeletionError.from(error)
             }

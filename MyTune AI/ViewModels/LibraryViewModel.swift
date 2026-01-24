@@ -29,25 +29,28 @@ class LibraryViewModel {
         isUsingLocalFallback = false
         defer { isLoading = false }
         
-        // ✅ 迁移现有文件：修复错误扩展名的文件（.mp3 实际是 WAV）
-        let localSongIds = libraryService.scanLocalSongs()
-        for songId in localSongIds {
-            libraryService.migrateFileIfNeeded(songId: songId)
-        }
-        
         do {
-            // 1. 优先从 Firestore 获取歌曲列表（包括 pending/processing，让用户看到正在生成的歌曲）
+            // ✅ 优化：限制查询数量，只加载最近的 50 首歌曲，提升加载速度
             let snapshot = try await firebaseService.db.collection("songs")
                 .whereField("userId", isEqualTo: uid)
                 .whereField("status", in: ["pending", "processing", "completed"])  // 显示所有状态的歌曲
                 .order(by: "createdAt", descending: true)  // 按创建时间排序（最新的在前）
+                .limit(to: 50)  // ✅ 新增：限制数量，提升加载速度
                 .getDocuments()
             
             songs = try snapshot.documents.compactMap { try $0.data(as: Song.self) }
             
-            // 2. 自动同步下载缺失的歌曲（后台进行，不阻塞）
-            Task {
-                await libraryService.syncAllSongs(for: uid)
+            // ✅ 优化：文件迁移移到后台，不阻塞 UI
+            Task { @MainActor in
+                let localSongIds = LibraryService.shared.scanLocalSongs()
+                for songId in localSongIds {
+                    LibraryService.shared.migrateFileIfNeeded(songId: songId)
+                }
+            }
+            
+            // ✅ 优化：延迟同步下载，不阻塞 UI
+            Task.detached(priority: .background) {
+                await LibraryService.shared.syncAllSongs(for: uid)
             }
             
         } catch {
@@ -55,7 +58,7 @@ class LibraryViewModel {
             print("❌ Error loading songs from Firestore: \(error)")
             errorMessage = "I'm having trouble connecting to the stars... Could you check your internet for me?"
             
-            // 3. 本地优先兜底：扫描本地文件夹
+            // ✅ 优化：只在 Firestore 查询失败时才扫描本地文件
             let localSongIds = libraryService.scanLocalSongs()
             
             if !localSongIds.isEmpty {
@@ -67,7 +70,7 @@ class LibraryViewModel {
                 print("✅ Loaded \(songs.count) songs from local storage (fallback mode)")
                 
                 // 尝试从 Firestore 获取缺失的元数据（后台进行，不阻塞）
-                Task {
+                Task { @MainActor in
                     await enrichLocalSongsWithMetadata(userId: uid)
                 }
             } else {
@@ -123,26 +126,35 @@ class LibraryViewModel {
     
     // MARK: - Playback Control
     
-    /// 播放指定歌曲（支持流式播放，无需等待下载）
+    /// 播放指定歌曲（智能播放：自动下载云端歌曲）
     func playSong(_ song: Song) async {
         do {
-            // AudioPlayerService 会自动处理：
+            // ✅ AudioPlayerService 会自动处理：
             // 1. 优先使用本地文件（如果已下载）
-            // 2. 如果没有本地文件，自动从 Firebase Storage 流式播放
-            // 3. 后台继续下载到本地（供离线使用）
+            // 2. 如果没有本地文件，自动下载到本地（显示 "Lyra is fetching this memory for you..."）
+            // 3. 下载完成后自动播放，并更新 LRU 缓存
+            // 4. 如果下载失败，回退到流式播放
             try await audioPlayerService.play(song: song)
             playbackErrorMessage = nil
         } catch AudioPlayerError.fileNotFound {
             // 远程 URL 获取失败（可能是网络问题或权限问题）
             playbackErrorMessage = "I'm having trouble connecting to the stars... Could you check your internet for me?"
             print("❌ Failed to get remote URL: \(AudioPlayerError.fileNotFound)")
+            AnalyticsService.shared.recordError(AudioPlayerError.fileNotFound)
         } catch AudioPlayerError.playbackFailed {
             // 播放失败（可能是文件格式问题或网络问题）
             playbackErrorMessage = "I can't reach the melody right now. Let me try again in a moment."
             print("❌ Playback error: \(AudioPlayerError.playbackFailed)")
+            AnalyticsService.shared.recordError(AudioPlayerError.playbackFailed)
+        } catch AudioPlayerError.networkUnavailable {
+            // 网络不可用
+            playbackErrorMessage = "Network unavailable. Please download the song first or check your internet connection."
+            print("❌ Network unavailable: \(AudioPlayerError.networkUnavailable)")
+            AnalyticsService.shared.recordError(AudioPlayerError.networkUnavailable)
         } catch let err {
             playbackErrorMessage = "I can't reach the melody right now. Let me try again in a moment."
             print("❌ Unexpected playback error: \(err)")
+            AnalyticsService.shared.recordError(err)
         }
     }
 }

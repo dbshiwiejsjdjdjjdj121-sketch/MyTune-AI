@@ -1,6 +1,5 @@
 import SwiftUI
 import RevenueCat
-import UserNotifications
 
 // MARK: - Active Sheet Enum
 
@@ -27,6 +26,9 @@ enum ActiveSheet: Identifiable {
 struct SettingsView: View {
     @Environment(FirebaseService.self)
     private var firebaseService
+    
+    // ✅ 新增：用于程序化跳转到 Gallery
+    @Binding var selectedTab: Int
     
     // Sheet state (統一管理)
     @State private var activeSheet: ActiveSheet?
@@ -81,13 +83,30 @@ struct SettingsView: View {
                     }
                     .listRowBackground(Color.gray.opacity(0.12))
                     
-                    // MARK: - Notifications Section
+                    // MARK: - Storage Section
                     Section {
-                        NotificationPermissionRow()
+                        Button {
+                            selectedTab = 1  // ✅ 切换到 Gallery tab
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Offline Library")
+                                        .foregroundColor(.white)
+                                    Text("\(LibraryService.shared.getLocalSongCount()) songs saved on this device")
+                                        .font(.caption)
+                                        .foregroundColor(.gray)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundColor(.gray.opacity(0.5))
+                            }
+                        }
+                        .buttonStyle(.plain)
                     } header: {
-                        Text("Notifications")
+                        Text("Storage")
                     } footer: {
-                        Text("Allow notifications so Lyra can whisper when your song is ready.")
+                        Text("I've kept these melodies close to you for offline moments.")
                     }
                     .listRowBackground(Color.gray.opacity(0.12))
                     
@@ -269,7 +288,7 @@ struct SettingsView: View {
         } catch {
             errorMessage = "Failed to delete account. Please try again."
             showError = true
-            print("Account deletion error: \(error)")
+            Logger.error(error, category: "SettingsView")
         }
     }
 }
@@ -405,12 +424,26 @@ struct SubscriptionSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(FirebaseService.self) private var firebaseService
     @State private var subscriptionViewModel = SubscriptionViewModel()
-    @State private var isSigningIn = false
-    @State private var signInError: String?
+    @State private var activeLegalSheet: ActiveSheet? // ✅ 用于法律链接 sheet
     
-    // 检查是否需要登录（匿名用户需要登录）
-    private var needsLogin: Bool {
-        firebaseService.isAnonymousUser || !firebaseService.isAuthenticated
+    // ✅ 根据订阅状态显示不同的功能描述
+    private var featuresList: [(title: String, subtitle: String?)] {
+        if subscriptionTier == .none {
+            // Free 用户：5首终身额度
+            return [
+                ("5 starter melodies to begin your journey", nil),
+                ("High-quality AI music generation", nil),
+                ("All core features", nil)
+            ]
+        } else {
+            // Pro 用户：5首每天
+            return [
+                ("5 premium creations per day", "All subscription plans"),
+                ("High-quality AI music generation", nil),
+                ("Priority processing", nil),
+                ("All advanced features", nil)
+            ]
+        }
     }
     
     var body: some View {
@@ -433,32 +466,29 @@ struct SubscriptionSheet: View {
                         }
                         .padding(.top, 20)
                         
-                        // Features
+                        // Features - ✅ 使用动态列表
                         VStack(alignment: .leading, spacing: 16) {
                             Text("Lyra Pro Benefits")
                                 .font(.headline)
                                 .foregroundColor(.white)
                             
                             VStack(alignment: .leading, spacing: 12) {
-                                featureRow("5 songs per day", subtitle: "All subscription plans")
-                                featureRow("High-quality AI music generation")
-                                featureRow("Priority processing")
-                                featureRow("All advanced features")
+                                ForEach(Array(featuresList.enumerated()), id: \.offset) { _, feature in
+                                    featureRow(feature.title, subtitle: feature.subtitle)
+                                }
                             }
                         }
                         .padding()
                         .background(Color.gray.opacity(0.15))
                         .cornerRadius(12)
                         
-                        // 如果未登录，显示登录提示；已登录则显示订阅选项
-                        if needsLogin {
-                            signInRequiredView
-                        } else {
-                            // 已登录，显示订阅选项
-                            subscriptionPlansView
-                        }
+                        // ✅ 始终显示订阅选项（即使未登录）
+                        subscriptionPlansView
                         
-                        Spacer(minLength: 20)
+                        // ✅ 法律链接（必须放在底部）
+                        legalLinksView
+                            .padding(.top, 20)
+                            .padding(.bottom, 40)
                     }
                     .padding(.horizontal, 24)
                 }
@@ -466,7 +496,17 @@ struct SubscriptionSheet: View {
             .navigationTitle("Subscription")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                // ✅ Restore Purchase 放在右上角
                 ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Restore") {
+                        Task {
+                            await subscriptionViewModel.restorePurchases()
+                        }
+                    }
+                    .foregroundColor(.blue)
+                }
+                
+                ToolbarItem(placement: .navigationBarLeading) {
                     Button("Done") {
                         dismiss()
                     }
@@ -491,135 +531,97 @@ struct SubscriptionSheet: View {
             } message: {
                 Text("Your purchases have been restored.")
             }
-            .alert("Sign In Failed", isPresented: .constant(signInError != nil)) {
-                Button("OK") {
-                    signInError = nil
-                }
-            } message: {
-                if let error = signInError {
-                    Text(error)
-                }
-            }
         }
         .presentationDetents([.large])
         .task {
-            if !needsLogin {
-                await subscriptionViewModel.loadOfferings()
+            // ✅ 始终加载订阅选项（即使未登录）
+            await subscriptionViewModel.loadOfferings()
+        }
+        // ✅ 法律链接 sheet
+        .sheet(item: $activeLegalSheet) { sheet in
+            switch sheet {
+            case .privacyPolicy:
+                PrivacyPolicyView()
+            case .termsOfService:
+                SupportTermsView()
+            default:
+                EmptyView()
             }
         }
     }
     
-    // MARK: - Sign In Required View
-    
-    private var signInRequiredView: some View {
-        VStack(spacing: 20) {
-            // 登录提示信息
-            VStack(spacing: 16) {
-                Image(systemName: "person.crop.circle.badge.plus")
-                    .font(.system(size: 48))
-                    .foregroundColor(.blue)
-                
-                Text("Sign In to Subscribe")
-                    .font(.title2)
-                    .fontWeight(.semibold)
-                    .foregroundColor(.white)
-                
-                VStack(alignment: .leading, spacing: 12) {
-                    benefitRow("Your subscription will be saved to your account")
-                    benefitRow("Access your songs across all devices")
-                    benefitRow("Secure subscription management")
-                }
-                .padding(.horizontal)
-            }
-            .padding()
-            .background(Color.gray.opacity(0.15))
-            .cornerRadius(12)
+    // ✅ 法律链接视图
+    private var legalLinksView: some View {
+        VStack(spacing: 8) {
+            Text("By subscribing, you agree to our")
+                .font(.system(size: 10))
+                .foregroundColor(.gray.opacity(0.6))
             
-            // 登录按钮
-            VStack(spacing: 12) {
-                // Apple Sign In
+            HStack(spacing: 8) {
                 Button {
-                    Task {
-                        await signInWithApple()
-                    }
+                    activeLegalSheet = .privacyPolicy
                 } label: {
-                    HStack {
-                        Image(systemName: "apple.logo")
-                        Text("Continue with Apple")
-                    }
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 56)
-                    .background(Color.white.opacity(0.1))
-                    .cornerRadius(12)
+                    Text("Privacy Policy")
+                        .font(.system(size: 10))
+                        .foregroundColor(.blue.opacity(0.7))
                 }
-                .disabled(isSigningIn)
                 
-                // Google Sign In
+                Text("•")
+                    .font(.system(size: 10))
+                    .foregroundColor(.gray.opacity(0.4))
+                
                 Button {
-                    Task {
-                        await signInWithGoogle()
-                    }
+                    activeLegalSheet = .termsOfService
                 } label: {
-                    HStack {
-                        Image(systemName: "globe")
-                        Text("Continue with Google")
-                    }
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 56)
-                    .background(Color.white.opacity(0.1))
-                    .cornerRadius(12)
+                    Text("Terms of Use")
+                        .font(.system(size: 10))
+                        .foregroundColor(.blue.opacity(0.7))
                 }
-                .disabled(isSigningIn)
                 
-                if isSigningIn {
-                    ProgressView()
-                        .tint(.white)
-                }
+                Text("•")
+                    .font(.system(size: 10))
+                    .foregroundColor(.gray.opacity(0.4))
+                
+                // ✅ Apple EULA 链接（打开网页）
+                Link("EULA", destination: URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!)
+                    .font(.system(size: 10))
+                    .foregroundColor(.blue.opacity(0.7))
             }
+            
+            Text("Subscriptions auto-renew unless cancelled. Cancel anytime in Settings.")
+                .font(.system(size: 9))
+                .foregroundColor(.gray.opacity(0.5))
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 24)
+                .padding(.top, 4)
         }
+        .padding(.vertical, 12)
     }
     
     // MARK: - Subscription Plans View
     
+    // ✅ 计算属性：排序后的 Packages（缓存排序结果）
+    private var sortedPackages: [Package] {
+        guard let offerings = subscriptionViewModel.currentOfferings,
+              let currentOffering = offerings.current,
+              !currentOffering.availablePackages.isEmpty else {
+            return []
+        }
+        return sortPackagesByPriority(currentOffering.availablePackages)
+    }
+    
+    // ✅ 订阅选项视图 - 从 RevenueCat 动态加载价格
     private var subscriptionPlansView: some View {
         VStack(spacing: 16) {
-            // Subscription Plans
             if subscriptionTier == .none {
-                VStack(spacing: 16) {
-                    // Weekly Plan
-                    subscriptionPlanCard(
-                        title: "Weekly",
-                        price: "$4.99",
-                        period: "per week",
-                        credits: nil,
-                        isPopular: false,
-                        tier: .weekly
-                    )
-                    
-                    // Monthly Plan
-                    subscriptionPlanCard(
-                        title: "Monthly",
-                        price: "$9.99",
-                        period: "per month",
-                        credits: nil,
-                        isPopular: true,
-                        tier: .monthly
-                    )
-                    
-                    // Yearly Plan (Best Value)
-                    subscriptionPlanCard(
-                        title: "Yearly",
-                        price: "$79.99",
-                        period: "per year",
-                        credits: nil,
-                        isPopular: false,
-                        tier: .yearly,
-                        savings: "Save $40/year"
-                    )
+                if !sortedPackages.isEmpty {
+                    // ✅ 从 RevenueCat 动态加载价格，并排序（Yearly 优先）
+                    ForEach(Array(sortedPackages.enumerated()), id: \.element.identifier) { index, package in
+                        subscriptionPlanCardFromPackage(package: package)
+                    }
+                } else {
+                    // ✅ Fallback: 如果 RevenueCat 加载失败，显示硬编码价格
+                    fallbackSubscriptionPlans
                 }
             } else {
                 // Already subscribed
@@ -633,81 +635,139 @@ struct SubscriptionSheet: View {
                 .background(Color.green.opacity(0.1))
                 .cornerRadius(12)
             }
-            
-            // Restore Purchases
-            Button {
-                Task {
-                    await subscriptionViewModel.restorePurchases()
-                }
-            } label: {
-                Text("Restore Purchases")
-                    .font(.system(size: 15))
-                    .foregroundColor(.gray)
+        }
+    }
+    
+    // ✅ 排序 Packages：Yearly 优先，然后是 Monthly，最后是 Weekly
+    private func sortPackagesByPriority(_ packages: [Package]) -> [Package] {
+        packages.sorted { p1, p2 in
+            let priority1 = packagePriority(p1)
+            let priority2 = packagePriority(p2)
+            return priority1 < priority2
+        }
+    }
+    
+    private func packagePriority(_ package: Package) -> Int {
+        switch package.packageType {
+        case .annual: return 0  // Yearly 最高优先级
+        case .monthly: return 1
+        case .weekly: return 2
+        default: return 3
+        }
+    }
+    
+    // ✅ 从 Package 创建订阅卡片（动态价格）
+    private func subscriptionPlanCardFromPackage(package: Package) -> some View {
+        let price = package.storeProduct.localizedPriceString
+        let period = package.packageType == .weekly ? "per week" :
+                     package.packageType == .monthly ? "per month" :
+                     package.packageType == .annual ? "per year" : ""
+        
+        let isYearly = package.packageType == .annual
+        let isPopular = package.packageType == .monthly
+        
+        return Button {
+            Task {
+                await subscriptionViewModel.purchasePackage(package: package)
             }
+        } label: {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 8) {
+                            Text(packageTitle(package.packageType))
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundColor(.white)
+                            
+                            // ✅ Yearly 显示 "Best Value" 标签
+                            if isYearly {
+                                Text("BEST VALUE")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundColor(.white)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(Color.orange)
+                                    .cornerRadius(4)
+                            }
+                            
+                            if isPopular && !isYearly {
+                                Text("POPULAR")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundColor(.white)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(Color.purple)
+                                    .cornerRadius(4)
+                            }
+                        }
+                    }
+                    
+                    Spacer()
+                    
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(price)
+                            .font(.system(size: 22, weight: .bold))
+                            .foregroundColor(.white)
+                        Text(period)
+                            .font(.system(size: 12))
+                            .foregroundColor(.gray)
+                    }
+                }
+            }
+            .padding()
+            .frame(maxWidth: .infinity)
+            .background(
+                RoundedRectangle(cornerRadius: 12)
+                    // ✅ Yearly 套餐使用更突出的样式
+                    .fill(isYearly ? Color.orange.opacity(0.2) : 
+                          isPopular ? Color.purple.opacity(0.2) : Color.gray.opacity(0.15))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .stroke(isYearly ? Color.orange : 
+                                   isPopular ? Color.purple : Color.clear, lineWidth: 2)
+                    )
+            )
+        }
+        .buttonStyle(.plain)
+        .disabled(subscriptionViewModel.isPurchasing)
+        .opacity(subscriptionViewModel.isPurchasing ? 0.6 : 1.0)
+    }
+    
+    private func packageTitle(_ type: PackageType) -> String {
+        switch type {
+        case .weekly: return "Weekly"
+        case .monthly: return "Monthly"
+        case .annual: return "Yearly"
+        default: return "Subscription"
         }
     }
     
-    // MARK: - Sign In Actions
-    
-    private func signInWithApple() async {
-        isSigningIn = true
-        signInError = nil
-        
-        do {
-            try await firebaseService.signInWithApple()
-            // 等待用户数据加载完成
-            try? await Task.sleep(nanoseconds: 500_000_000) // 0.5秒
+    // ✅ Fallback 订阅计划（硬编码价格）
+    private var fallbackSubscriptionPlans: some View {
+        VStack(spacing: 16) {
+            subscriptionPlanCard(
+                title: "Weekly",
+                price: "$4.99",
+                period: "per week",
+                tier: .weekly
+            )
             
-            // 登录成功后，等待用户数据加载完成
-            // 注意：FirebaseService 的 @Observable 会自动触发界面更新
-            await firebaseService.refreshUserData()
+            subscriptionPlanCard(
+                title: "Monthly",
+                price: "$9.99",
+                period: "per month",
+                tier: .monthly,
+                isPopular: true
+            )
             
-            // 加载订阅选项
-            await subscriptionViewModel.loadOfferings()
-            // 同步 RevenueCat 用户 ID
-            await RevenueCatService.shared.syncAppUserID()
-        } catch {
-            signInError = "Failed to sign in with Apple. Please try again."
-            print("Apple Sign In Error: \(error)")
-        }
-        
-        isSigningIn = false
-    }
-    
-    private func signInWithGoogle() async {
-        isSigningIn = true
-        signInError = nil
-        
-        do {
-            try await firebaseService.signInWithGoogle()
-            // 等待用户数据加载完成
-            try? await Task.sleep(nanoseconds: 500_000_000) // 0.5秒
-            
-            // 登录成功后，等待用户数据加载完成
-            // 注意：FirebaseService 的 @Observable 会自动触发界面更新
-            await firebaseService.refreshUserData()
-            
-            // 加载订阅选项
-            await subscriptionViewModel.loadOfferings()
-            // 同步 RevenueCat 用户 ID
-            await RevenueCatService.shared.syncAppUserID()
-        } catch {
-            signInError = "Failed to sign in with Google. Please try again."
-            print("Google Sign In Error: \(error)")
-        }
-        
-        isSigningIn = false
-    }
-    
-    private func benefitRow(_ text: String) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "checkmark.circle.fill")
-                .foregroundColor(.green)
-                .font(.system(size: 16))
-            Text(text)
-                .font(.subheadline)
-                .foregroundColor(.gray)
-            Spacer()
+            subscriptionPlanCard(
+                title: "Yearly",
+                price: "$79.99",
+                period: "per year",
+                tier: .yearly,
+                isBestValue: true,
+                savings: "Save $40/year"
+            )
         }
     }
     
@@ -730,13 +790,14 @@ struct SubscriptionSheet: View {
         }
     }
     
+    // ✅ 保留原有的 subscriptionPlanCard 方法（用于 fallback）
     private func subscriptionPlanCard(
         title: String,
         price: String,
         period: String,
-        credits: String?,
-        isPopular: Bool,
         tier: User.SubscriptionTier,
+        isPopular: Bool = false,
+        isBestValue: Bool = false,
         savings: String? = nil
     ) -> some View {
         Button {
@@ -752,7 +813,15 @@ struct SubscriptionSheet: View {
                                 .font(.system(size: 18, weight: .semibold))
                                 .foregroundColor(.white)
                             
-                            if isPopular {
+                            if isBestValue {
+                                Text("BEST VALUE")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundColor(.white)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(Color.orange)
+                                    .cornerRadius(4)
+                            } else if isPopular {
                                 Text("POPULAR")
                                     .font(.system(size: 10, weight: .bold))
                                     .foregroundColor(.white)
@@ -767,12 +836,6 @@ struct SubscriptionSheet: View {
                                     .font(.system(size: 11, weight: .medium))
                                     .foregroundColor(.orange)
                             }
-                        }
-                        
-                        if let credits = credits {
-                            Text(credits)
-                                .font(.system(size: 14))
-                                .foregroundColor(.gray)
                         }
                     }
                     
@@ -792,10 +855,12 @@ struct SubscriptionSheet: View {
             .frame(maxWidth: .infinity)
             .background(
                 RoundedRectangle(cornerRadius: 12)
-                    .fill(isPopular ? Color.purple.opacity(0.2) : Color.gray.opacity(0.15))
+                    .fill(isBestValue ? Color.orange.opacity(0.2) :
+                          isPopular ? Color.purple.opacity(0.2) : Color.gray.opacity(0.15))
                     .overlay(
                         RoundedRectangle(cornerRadius: 12)
-                            .stroke(isPopular ? Color.purple : Color.clear, lineWidth: 2)
+                            .stroke(isBestValue ? Color.orange :
+                                   isPopular ? Color.purple : Color.clear, lineWidth: 2)
                     )
             )
         }
@@ -815,17 +880,39 @@ final class SubscriptionViewModel {
     var showPurchaseError = false
     var purchaseError: String?
     var showRestoreSuccess = false
+    var currentOfferings: Offerings? // ✅ 添加这个属性用于动态价格
     
     func loadOfferings() async {
         do {
-            try await RevenueCatService.shared.loadOfferings()
+            let offerings = try await RevenueCatService.shared.loadOfferings()
+            currentOfferings = offerings // ✅ 保存 offerings
         } catch {
-            print("⚠️ Failed to load offerings: \(error)")
+            Logger.warning("Failed to load offerings: \(error.localizedDescription)", category: "SettingsView")
+        }
+    }
+    
+    // ✅ 新增：直接购买 Package（用于动态价格）
+    func purchasePackage(package: Package) async {
+        isPurchasing = true
+        defer { isPurchasing = false }
+        
+        do {
+            try await RevenueCatService.shared.purchase(package: package)
+            showPurchaseSuccess = true
+        } catch {
+            if let rcError = error as? RevenueCatError,
+               case .userCancelled = rcError {
+                return
+            }
+            purchaseError = error.localizedDescription
+            showPurchaseError = true
         }
     }
     
     func purchase(tier: User.SubscriptionTier) async {
-        guard let offerings = RevenueCatService.shared.currentOfferings,
+        // ✅ 优先使用 ViewModel 的 currentOfferings，fallback 到 shared
+        let offerings = currentOfferings ?? RevenueCatService.shared.currentOfferings
+        guard let offerings = offerings,
               let currentOffering = offerings.current else {
             purchaseError = "Subscription offerings not available. Please try again."
             showPurchaseError = true
@@ -907,107 +994,4 @@ final class SubscriptionViewModel {
     }
 }
 
-// MARK: - Notification Permission Row
-
-struct NotificationPermissionRow: View {
-    @State private var notificationStatus: UNAuthorizationStatus = .notDetermined
-    @State private var isRequesting = false
-    
-    var body: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Push Notifications")
-                    .foregroundColor(.white)
-                
-                Text(statusText)
-                    .font(.caption)
-                    .foregroundColor(.gray)
-            }
-            
-            Spacer()
-            
-            if isRequesting {
-                ProgressView()
-                    .tint(.white)
-            } else {
-                Button {
-                    requestNotificationPermission()
-                } label: {
-                    Text(buttonText)
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                        .background(
-                            notificationStatus == .authorized
-                                ? Color.gray.opacity(0.3)
-                                : Color.blue
-                        )
-                        .cornerRadius(8)
-                }
-                .disabled(notificationStatus == .authorized)
-            }
-        }
-        .onAppear {
-            checkNotificationStatus()
-        }
-    }
-    
-    private var statusText: String {
-        switch notificationStatus {
-        case .authorized:
-            return "Enabled"
-        case .denied:
-            return "Disabled - Open Settings to enable"
-        case .notDetermined:
-            return "Not set - Tap to enable"
-        case .provisional:
-            return "Provisional"
-        case .ephemeral:
-            return "Ephemeral"
-        @unknown default:
-            return "Unknown"
-        }
-    }
-    
-    private var buttonText: String {
-        switch notificationStatus {
-        case .authorized:
-            return "Enabled"
-        case .denied:
-            return "Open Settings"
-        default:
-            return "Enable"
-        }
-    }
-    
-    private func checkNotificationStatus() {
-        UNUserNotificationCenter.current().getNotificationSettings { settings in
-            DispatchQueue.main.async {
-                self.notificationStatus = settings.authorizationStatus
-            }
-        }
-    }
-    
-    private func requestNotificationPermission() {
-        isRequesting = true
-        
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, error in
-            DispatchQueue.main.async {
-                self.isRequesting = false
-                
-                if granted {
-                    // 注册远程通知
-                    UIApplication.shared.registerForRemoteNotifications()
-                    print("✅ 通知权限已授予")
-                } else {
-                    print("⚠️ 通知权限被拒绝: \(error?.localizedDescription ?? "unknown")")
-                }
-                
-                // 更新状态
-                self.checkNotificationStatus()
-            }
-        }
-    }
-}
 

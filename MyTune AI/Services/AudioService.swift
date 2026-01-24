@@ -38,6 +38,9 @@ final class AudioService {
     private(set) var recordingDuration: TimeInterval = 0
     private(set) var audioLevel: Float = 0.0
     
+    // ✅ 录音开始时间戳（用于计算实际录音时长，避免切换页面后重置）
+    private var recordingStartTime: Date?
+    
     // Constants
     private let maxRecordingDuration: TimeInterval = 60.0
     private let audioFormat = "wav"  // ✅ 使用 WAV 格式（musicgen-melody 要求）
@@ -123,6 +126,7 @@ final class AudioService {
         }
         
         isRecording = true
+        recordingStartTime = Date()  // ✅ 记录录音开始时间戳
         recordingDuration = 0
         
         // Start monitoring task (only for meters and duration updates)
@@ -132,6 +136,11 @@ final class AudioService {
     func stopRecording() async throws -> URL {
         guard isRecording, let recorder = audioRecorder else {
             throw AudioRecordingError.recordingFailed
+        }
+        
+        // ✅ 在停止前，最后一次更新时长（确保最终时长准确）
+        if let startTime = recordingStartTime {
+            recordingDuration = Date().timeIntervalSince(startTime)
         }
         
         // Cancel monitoring task
@@ -146,6 +155,7 @@ final class AudioService {
         
         isRecording = false
         audioLevel = 0.0
+        recordingStartTime = nil  // ✅ 清除开始时间
         
         // Verify file exists
         guard let url = currentRecordingURL,
@@ -173,8 +183,10 @@ final class AudioService {
                     self.audioLevel = max(0.0, min(1.0, level))
                 }
                 
-                // Update duration
-                self.recordingDuration += 0.05
+                // ✅ 使用时间差计算录音时长（而不是累加），确保切换页面后仍能正确显示
+                if let startTime = self.recordingStartTime {
+                    self.recordingDuration = Date().timeIntervalSince(startTime)
+                }
                 
                 // Sleep for 0.05 seconds
                 try? await Task.sleep(nanoseconds: 50_000_000)
@@ -230,6 +242,7 @@ final class AudioService {
         currentRecordingURL = nil
         isRecording = false
         recordingDuration = 0
+        recordingStartTime = nil  // ✅ 清除开始时间
         audioLevel = 0.0
     }
 }

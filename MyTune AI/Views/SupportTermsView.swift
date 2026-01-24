@@ -3,6 +3,9 @@ import SwiftUI
 struct SupportTermsView: View {
     @Environment(\.dismiss) private var dismiss
     
+    // GitHub Pages URL
+    private let webURL = URL(string: "https://dbshiwiejsjdjdjjdj121-sketch.github.io/hello-lyra-pages/terms.html")!
+    
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -86,6 +89,19 @@ struct SupportTermsView: View {
             .background(Color.black.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button {
+                        openInBrowser()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "safari")
+                            Text("Open in Browser")
+                        }
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundColor(.blue)
+                    }
+                }
+                
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button {
                         dismiss()
@@ -109,5 +125,9 @@ struct SupportTermsView: View {
                 .foregroundColor(.white.opacity(0.8))
                 .lineSpacing(4)
         }
+    }
+    
+    private func openInBrowser() {
+        UIApplication.shared.open(webURL)
     }
 }

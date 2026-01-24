@@ -2,9 +2,6 @@ import SwiftUI
 
 /// Lyra 的创作空间 - 全屏"思考"状态（增强版：粒子效果 + 动态文案）
 struct ComposingView: View {
-    @State private var orbScale: CGFloat = 1.0
-    @State private var orbRotation: Double = 0
-    @State private var orbOpacity: Double = 0.8
     @State private var elapsedTime: TimeInterval = 0
     @State private var timer: Timer?
     @State private var particles: [Particle] = []
@@ -69,116 +66,133 @@ struct ComposingView: View {
                 .ignoresSafeArea()
             
             VStack(spacing: 40) {
-                // ✅ 取消按钮（顶部左侧）
-                HStack {
-                    Button {
-                        // TODO: 实现取消逻辑
-                        print("取消生成")
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "xmark.circle.fill")
-                            Text("Cancel")
-                        }
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundColor(.white.opacity(0.7))
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                        .background(Color.black.opacity(0.3))
-                        .cornerRadius(20)
-                    }
-                    .padding(.leading, 24)
-                    .padding(.top, 16)
-                    
-                    Spacer()
-                }
-                
                 Spacer()
                 
-                // ✅ The Thinking Orb（增强版：多层 + 更流畅动画）
+                // ✅ The Thinking Orb（PhaseAnimator 液体变形版 - 高级视觉效果）
                 ZStack {
-                    // 外层光晕（最大，慢速旋转）
-                    Circle()
-                        .fill(
-                            RadialGradient(
-                                colors: [
-                                    .purple.opacity(0.6),
-                                    .pink.opacity(0.4),
-                                    .blue.opacity(0.3),
-                                    .clear
-                                ],
-                                center: .center,
-                                startRadius: 60,
-                                endRadius: 200
+                    // 最外层：深蓝色深空感（液体变形 + 不规则位移）
+                    PhaseAnimator([0.0, 0.25, 0.5, 0.75, 1.0]) { phase in
+                        Circle()
+                            .fill(
+                                RadialGradient(
+                                    colors: [
+                                        .blue.opacity(0.3),
+                                        .purple.opacity(0.2),
+                                        .pink.opacity(0.15),
+                                        .clear
+                                    ],
+                                    center: .center,
+                                    startRadius: 60,
+                                    endRadius: 200
+                                )
                             )
-                        )
-                        .frame(width: 400, height: 400)
-                        .blur(radius: 50)
-                        .scaleEffect(orbScale)
-                        .opacity(orbOpacity)
-                        .rotationEffect(.degrees(orbRotation * 0.3))
+                            .frame(width: 400, height: 400)
+                            .blur(radius: 50)
+                            // ✅ 液体变形：椭圆缩放（模拟液体流动）
+                            .scaleEffect(
+                                x: 1.0 + sin(phase * .pi * 2) * 0.15,
+                                y: 1.0 + cos(phase * .pi * 2) * 0.15
+                            )
+                            // ✅ 不规则位移（模拟漂浮感）
+                            .offset(
+                                x: sin(phase * .pi * 4) * 30,
+                                y: cos(phase * .pi * 3) * 25
+                            )
+                            .opacity(0.6 + sin(phase * .pi * 2) * 0.2)
+                            .rotationEffect(.degrees(phase * 360 * 0.3))
+                    } animation: { _ in
+                        .easeInOut(duration: 5.0).repeatForever(autoreverses: false)
+                    }
                     
-                    // 中层流体（中等，中速旋转）
-                    Circle()
-                        .fill(
-                            RadialGradient(
-                                colors: [
-                                    .purple.opacity(0.8),
-                                    .pink.opacity(0.6),
-                                    .blue.opacity(0.4),
-                                    .clear
-                                ],
-                                center: .center,
-                                startRadius: 40,
-                                endRadius: 160
+                    // 中间层：紫罗兰色（反向液体变形）
+                    PhaseAnimator([0.0, 0.25, 0.5, 0.75, 1.0]) { phase in
+                        Circle()
+                            .fill(
+                                RadialGradient(
+                                    colors: [
+                                        .purple.opacity(0.5),
+                                        .pink.opacity(0.4),
+                                        .blue.opacity(0.3),
+                                        .clear
+                                    ],
+                                    center: .center,
+                                    startRadius: 40,
+                                    endRadius: 160
+                                )
                             )
-                        )
-                        .frame(width: 320, height: 320)
-                        .blur(radius: 30)
-                        .scaleEffect(orbScale * 0.95)
-                        .rotationEffect(.degrees(orbRotation))
-                        .opacity(orbOpacity * 0.95)
+                            .frame(width: 320, height: 320)
+                            .blur(radius: 30)
+                            // ✅ 反向液体变形（与外层形成对比）
+                            .scaleEffect(
+                                x: 1.0 - sin(phase * .pi * 2) * 0.12,
+                                y: 1.0 - cos(phase * .pi * 2) * 0.12
+                            )
+                            // ✅ 反向位移
+                            .offset(
+                                x: -sin(phase * .pi * 4) * 20,
+                                y: -cos(phase * .pi * 3) * 18
+                            )
+                            .opacity(0.7 + cos(phase * .pi * 2) * 0.15)
+                            .rotationEffect(.degrees(-phase * 360 * 0.5))
+                    } animation: { _ in
+                        .easeInOut(duration: 4.0).repeatForever(autoreverses: false)
+                    }
                     
-                    // 内层核心（最小，快速旋转）
-                    Circle()
-                        .fill(
-                            RadialGradient(
-                                colors: [
-                                    .white.opacity(1.0),
-                                    .purple.opacity(0.9),
-                                    .pink.opacity(0.7),
-                                    .clear
-                                ],
-                                center: .center,
-                                startRadius: 30,
-                                endRadius: 120
+                    // 内层核心：亮银色/浅蓝色（快速液体变形）
+                    PhaseAnimator([0.0, 0.25, 0.5, 0.75, 1.0]) { phase in
+                        Circle()
+                            .fill(
+                                LinearGradient(
+                                    colors: [
+                                        .white.opacity(0.9),
+                                        .blue.opacity(0.6),
+                                        .purple.opacity(0.4),
+                                        .pink.opacity(0.3)
+                                    ],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
                             )
-                        )
-                        .frame(width: 240, height: 240)
-                        .blur(radius: 25)
-                        .scaleEffect(orbScale * 0.85)
-                        .rotationEffect(.degrees(-orbRotation * 0.7))
-                        .opacity(orbOpacity)
+                            .frame(width: 240, height: 240)
+                            .blur(radius: 25)
+                            .shadow(color: .white.opacity(0.5), radius: 30)
+                            // ✅ 核心快速液体变形（更明显的呼吸感）
+                            .scaleEffect(
+                                x: 0.9 + sin(phase * .pi * 2) * 0.1,
+                                y: 0.9 + cos(phase * .pi * 2) * 0.1
+                            )
+                            .opacity(0.85 + sin(phase * .pi * 4) * 0.1)
+                            .rotationEffect(.degrees(phase * 360 * 0.7))
+                    } animation: { _ in
+                        .easeInOut(duration: 3.0).repeatForever(autoreverses: false)
+                    }
                     
-                    // ✅ 核心脉冲点（新增）
-                    Circle()
-                        .fill(
-                            RadialGradient(
-                                colors: [
-                                    .white.opacity(0.9),
-                                    .purple.opacity(0.6),
-                                    .clear
-                                ],
-                                center: .center,
-                                startRadius: 5,
-                                endRadius: 40
+                    // ✅ 核心脉冲点（最内层，快速闪烁）
+                    PhaseAnimator([0.0, 0.5, 1.0]) { phase in
+                        Circle()
+                            .fill(
+                                RadialGradient(
+                                    colors: [
+                                        .white.opacity(0.95),
+                                        .purple.opacity(0.7),
+                                        .pink.opacity(0.5),
+                                        .clear
+                                    ],
+                                    center: .center,
+                                    startRadius: 5,
+                                    endRadius: 50
+                                )
                             )
-                        )
-                        .frame(width: 80, height: 80)
-                        .blur(radius: 15)
-                        .scaleEffect(orbScale * 1.3)
-                        .opacity(orbOpacity * 1.2)
+                            .frame(width: 100, height: 100)
+                            .blur(radius: 20)
+                            .scaleEffect(1.0 + phase * 0.4)  // 1.0 到 1.4（脉冲效果）
+                            .opacity(min(1.0, 0.8 + phase * 0.4))  // 0.8 到 1.0（限制最大值）
+                    } animation: { _ in
+                        .easeInOut(duration: 2.0).repeatForever(autoreverses: true)
+                    }
                 }
-                .shadow(color: .purple.opacity(0.7), radius: 80)
+                .shadow(color: .purple.opacity(0.8), radius: 100)
+                .shadow(color: .blue.opacity(0.6), radius: 60)
                 
                 // ✅ 动态文案（根据等待时间变化）
                 VStack(spacing: 16) {
@@ -255,29 +269,8 @@ struct ComposingView: View {
     // MARK: - Animations
     
     private func startAnimations() {
-        // ✅ Orb 呼吸动画（更自然的节奏：2.8 秒周期）
-        withAnimation(
-            .easeInOut(duration: 2.8)
-            .repeatForever(autoreverses: true)
-        ) {
-            orbScale = 1.25
-        }
-        
-        // ✅ Orb 旋转动画（多层不同速度）
-        withAnimation(
-            .linear(duration: 20.0)
-            .repeatForever(autoreverses: false)
-        ) {
-            orbRotation = 360
-        }
-        
-        // ✅ Orb 透明度闪烁（更柔和的星云效果：2.2 秒周期）
-        withAnimation(
-            .easeInOut(duration: 2.2)
-            .repeatForever(autoreverses: true)
-        ) {
-            orbOpacity = 0.5
-        }
+        // ✅ PhaseAnimator 会自动管理动画，无需手动启动
+        // 保留此方法以防将来需要添加其他动画
     }
     
     // MARK: - Timer
@@ -291,6 +284,8 @@ struct ComposingView: View {
             let newIndex = messages.lastIndex { elapsedTime >= $0.threshold } ?? 0
             if newIndex != currentMessageIndex {
                 currentMessageIndex = newIndex
+                // ✅ 消息变化时触觉反馈
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
             }
         }
     }

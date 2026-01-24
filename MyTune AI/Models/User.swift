@@ -15,6 +15,9 @@ struct User: Codable, Identifiable {
     var freeQuotaUsed: Int      // 已使用的免费配额
     var freeQuotaLimit: Int     // 免费配额限制（默认 5）
     
+    // ✅ Onboarding 状态（与用户账户绑定，跨设备同步）
+    var hasSeenOnboarding: Bool  // 是否已看过 onboarding
+    
     enum SubscriptionTier: String, Codable {
         case weekly
         case monthly
@@ -44,7 +47,8 @@ struct User: Codable, Identifiable {
         dailyQuotaLimit: Int = 5,
         lastDailyResetDate: String? = nil,
         freeQuotaUsed: Int = 0,
-        freeQuotaLimit: Int = 5
+        freeQuotaLimit: Int = 5,
+        hasSeenOnboarding: Bool = false
     ) {
         self.id = id
         self.isPro = isPro
@@ -55,5 +59,6 @@ struct User: Codable, Identifiable {
         self.lastDailyResetDate = lastDailyResetDate
         self.freeQuotaUsed = freeQuotaUsed
         self.freeQuotaLimit = freeQuotaLimit
+        self.hasSeenOnboarding = hasSeenOnboarding
     }
 }

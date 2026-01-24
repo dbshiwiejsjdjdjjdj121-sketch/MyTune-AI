@@ -15,6 +15,9 @@
 		62E51EFD2F18198E005525A1 /* FirebaseFunctions in Frameworks */ = {isa = PBXBuildFile; productRef = 62E51EFC2F18198E005525A1 /* FirebaseFunctions */; };
 		62E51EFF2F18198E005525A1 /* FirebaseStorage in Frameworks */ = {isa = PBXBuildFile; productRef = 62E51EFE2F18198E005525A1 /* FirebaseStorage */; };
 		62E51F022F181AC1005525A1 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = 62E51F012F181AC1005525A1 /* GoogleSignIn */; };
+		62F1A0012F22000000000001 /* FirebaseAnalytics in Frameworks */ = {isa = PBXBuildFile; productRef = 62F1A0002F22000000000001 /* FirebaseAnalytics */; };
+		62F1A0032F22000000000002 /* FirebaseCrashlytics in Frameworks */ = {isa = PBXBuildFile; productRef = 62F1A0022F22000000000002 /* FirebaseCrashlytics */; };
+		62F1A0052F22000000000003 /* FirebasePerformance in Frameworks */ = {isa = PBXBuildFile; productRef = 62F1A0042F22000000000003 /* FirebasePerformance */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -42,6 +45,9 @@
 				62E51EFF2F18198E005525A1 /* FirebaseStorage in Frameworks */,
 				62E51EFD2F18198E005525A1 /* FirebaseFunctions in Frameworks */,
 				62E51F022F181AC1005525A1 /* GoogleSignIn in Frameworks */,
+				62F1A0012F22000000000001 /* FirebaseAnalytics in Frameworks */,
+				62F1A0032F22000000000002 /* FirebaseCrashlytics in Frameworks */,
+				62F1A0052F22000000000003 /* FirebasePerformance in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -92,6 +98,9 @@
 				62E51F012F181AC1005525A1 /* GoogleSignIn */,
 				6273D4A42F1D5CD70023D79E /* RevenueCat */,
 				6200C3AB2F21548D000E5533 /* FirebaseMessaging */,
+				62F1A0002F22000000000001 /* FirebaseAnalytics */,
+				62F1A0022F22000000000002 /* FirebaseCrashlytics */,
+				62F1A0042F22000000000003 /* FirebasePerformance */,
 			);
 			productName = "MyTune AI";
 			productReference = 62E51ED12F18131D005525A1 /* MyTune AI.app */;
@@ -438,6 +447,21 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 62E51F002F181AC1005525A1 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */;
 			productName = GoogleSignIn;
+		};
+		62F1A0002F22000000000001 /* FirebaseAnalytics */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 62E51EF52F18198E005525A1 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseAnalytics;
+		};
+		62F1A0022F22000000000002 /* FirebaseCrashlytics */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 62E51EF52F18198E005525A1 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseCrashlytics;
+		};
+		62F1A0042F22000000000003 /* FirebasePerformance */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 62E51EF52F18198E005525A1 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebasePerformance;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

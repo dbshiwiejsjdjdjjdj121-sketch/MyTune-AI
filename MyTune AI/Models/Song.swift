@@ -76,7 +76,7 @@ struct Song: Codable, Identifiable {
     
     // 计算属性：判断是否已下载到本地（由 LibraryService 提供服务）
     var isDownloaded: Bool {
-        return LibraryService.shared.isSongDownloaded(id)
+        return LibraryService.shared.isSongDownloaded(songId: id)
     }
     
     init(

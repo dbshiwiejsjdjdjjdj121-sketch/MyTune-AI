@@ -1,52 +1,108 @@
 import SwiftUI
 import AVFoundation
 import Combine
+import FirebaseFunctions
 
 struct HomeView: View {
     @Environment(FirebaseService.self)
     private var firebaseService
     
+    @Binding var selectedTab: Int  // ✅ 新增：用于程序化跳转到 Gallery
+    
     @State private var viewModel = HomeViewModel()
     @State private var showSubscriptionSheet = false
+    
+    // ✅ 直接观察 AudioService，确保录音时长变化时 UI 会更新
+    // 这样即使切换 tab 后回来，也能显示正确的录音时长
+    @State private var audioService = AudioService.shared
     
     // ✅ 状态驱动：判断是否显示播放结果
     private var isShowingResult: Bool {
         viewModel.currentPlayingSong != nil || viewModel.showLyraReply
     }
     
+    // ✅ 时间感知问候
+    private var timeBasedGreeting: String {
+        let hour = Calendar.current.component(.hour, from: Date())
+        switch hour {
+        case 0..<6:
+            return "Late night thoughts? I'm Lyra, tell me everything."
+        case 6..<12:
+            return "Good morning. I'm Lyra."
+        case 12..<18:
+            return "Good afternoon. I'm Lyra."
+        case 18..<22:
+            return "Good evening. I'm Lyra."
+        default:
+            return "Late night? I'm here, listening."
+        }
+    }
+    
     var body: some View {
         NavigationStack {
             ZStack {
-                Color.black.ignoresSafeArea()
+                // ✅ 深色渐变背景（替代纯黑）
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.05, green: 0.05, blue: 0.15),
+                        Color(red: 0.1, green: 0.05, blue: 0.2)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                .ignoresSafeArea()
                 
                 // ✅ 原来的录音UI（标题、波形图、状态信息、按钮）
                 VStack(spacing: 40) {
+                    // ✅ 添加顶部 padding，与 Settings/Gallery 导航标题位置对齐
+                    // .large 导航标题高度约为 96-100 点（包括安全区域）
                     Spacer()
+                        .frame(height: 96)
                     
-                    // Title
-                    VStack(spacing: 8) {
-                        Text("I'm listening.")
-                            .font(.system(size: 32, weight: .bold))
-                            .foregroundColor(.white)
+                    // ✅ 当 limitReached 时，隐藏标题和波形图
+                    if viewModel.recordAvailability != .limitReached {
+                        // ✅ 时间感知问候
+                        VStack(spacing: 12) {
+                            Text(timeBasedGreeting)
+                                .font(.system(size: 28, weight: .light))
+                                .foregroundColor(.white.opacity(0.9))
+                                .multilineTextAlignment(.center)
+                                .lineLimit(nil)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.horizontal, 40)
+                            
+                            Text("Tell me a story, or let's write a song for someone you love.")
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundColor(.gray.opacity(0.8))
+                                .multilineTextAlignment(.center)
+                                .lineLimit(nil)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.horizontal, 40)
+                            
+                            // ✅ 灵感提示轮播（仅在可用状态时显示）
+                            if viewModel.recordAvailability == .available && !viewModel.isRecording {
+                                HintCarouselView()
+                                    .padding(.top, 8)
+                            }
+                        }
                         
-                        Text("Share what's on your heart, up to 60 seconds")
-                            .font(.system(size: 16, weight: .medium))
-                            .foregroundColor(.gray)
+                        // Waveform（仅在录音时显示）
+                        if viewModel.isRecording {
+                            WaveformView(
+                                audioLevel: viewModel.audioLevel,
+                                isActive: viewModel.isRecording
+                            )
+                            .frame(height: 120)
+                            .padding(.horizontal, 40)
+                            .padding(.top, 20)
+                        }
                     }
-                    .padding(.top, 40)
-                    
-                    // Waveform
-                    WaveformView(
-                        audioLevel: viewModel.audioLevel,
-                        isActive: viewModel.isRecording
-                    )
-                    .frame(height: 120)
-                    .padding(.horizontal, 40)
                     
                     // Timer / Status Info
                     if viewModel.isRecording {
                         VStack(spacing: 4) {
-                            Text("\(Int(viewModel.timeRemaining))")
+                            // ✅ 直接使用 audioService 计算剩余时间，确保切换 tab 后仍能正确显示
+                            Text("\(Int(max(0, 60.0 - audioService.recordingDuration)))")
                                 .font(.system(size: 64, weight: .bold, design: .rounded))
                                 .foregroundColor(.white)
                                 .contentTransition(.numericText())
@@ -117,54 +173,66 @@ struct HomeView: View {
                             }
                             
                         case .limitReached:
-                            VStack(spacing: 8) {
-                                Text("I've reached my limit for today")
-                                    .font(.system(size: 20, weight: .semibold))
-                                    .foregroundColor(.white)
-                                
-                                Text("I'll be ready again tomorrow")
-                                    .font(.system(size: 14))
-                                    .foregroundColor(.gray)
-                            }
+                            // ✅ 休息室界面（全屏显示）
+                            LyraRestingView(selectedTab: $selectedTab)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
                             
-                        case .available:
-                            VStack(spacing: 4) {
-                                Text("I'm here, listening")
-                                    .font(.system(size: 24, weight: .semibold))
-                                    .foregroundColor(.white)
-                                
-                                Text("Tap when you're ready to share")
-                                    .font(.system(size: 14, weight: .medium))
-                                    .foregroundColor(.gray)
-                                
-                                // 每日配额显示（不显眼）
-                                if let quotaInfo = viewModel.dailyQuotaInfo {
-                                    Text("\(quotaInfo.remaining) of \(quotaInfo.limit) today")
-                                        .font(.system(size: 11, weight: .regular))
-                                        .foregroundColor(.gray.opacity(0.6))
-                                        .padding(.top, 4)
-                                }
-                            }
+                               case .available:
+                                   VStack(spacing: 4) {
+                                       Text("I'm here, listening")
+                                           .font(.system(size: 24, weight: .semibold))
+                                           .foregroundColor(.white)
+                                       
+                                       Text("Tap when you're ready to share")
+                                           .font(.system(size: 14, weight: .medium))
+                                           .foregroundColor(.gray)
+                                       
+                                       // ✅ 配额显示优化（更明显的格式）
+                                       if let quotaInfo = viewModel.dailyQuotaInfo {
+                                           Text("\(quotaInfo.remaining) of \(quotaInfo.limit) today")
+                                               .font(.system(size: 13, weight: .medium))
+                                               .foregroundColor(.white.opacity(0.6))
+                                               .padding(.top, 6)
+                                               .padding(.horizontal, 12)
+                                               .padding(.vertical, 4)
+                                               .background(
+                                                   Capsule()
+                                                       .fill(Color.white.opacity(0.1))
+                                               )
+                                       }
+                                   }
                         }
                     }
                     
                     Spacer()
                     
-                    // Record Button
-                    Button {
-                        if viewModel.isRecording {
-                            Task { await viewModel.stopRecording() }
-                        } else {
-                            Task { await viewModel.handleRecordTap() }
+                    // ✅ Record Button（limitReached 时隐藏，在 LyraRestingView 中显示按钮）
+                    if viewModel.recordAvailability != .limitReached {
+                        Button {
+                            if viewModel.isRecording {
+                                Task { await viewModel.stopRecording() }
+                            } else {
+                                Task { await viewModel.handleRecordTap() }
+                            }
+                        } label: {
+                            recordButtonLabel
                         }
-                    } label: {
-                        recordButtonLabel
+                        .disabled(shouldDisableRecordButton)
+                        .opacity(recordButtonOpacity)
+                        .scaleEffect(viewModel.isRecording ? 1.1 : 1.0)
+                        .animation(.spring(response: 0.3), value: viewModel.isRecording)
+                        .animation(.spring(response: 0.3), value: viewModel.recordAvailability)
+                        .onChange(of: viewModel.isRecording) { _ in
+                            startBreathingAnimation()
+                        }
+                        .onChange(of: viewModel.recordAvailability) { _ in
+                            startBreathingAnimation()
+                        }
+                        // ✅ 使用 offset 上移 Orb，不影响其他布局
+                        .offset(y: -40)
+                        // ✅ 添加底部 padding，让 Orb 离 Tab Bar 更远
+                        .padding(.bottom, 100)
                     }
-                    .disabled(shouldDisableRecordButton)
-                    .opacity(recordButtonOpacity)
-                    .scaleEffect(viewModel.isRecording ? 1.1 : 1.0)
-                    .animation(.spring(response: 0.3), value: viewModel.isRecording)
-                    .animation(.spring(response: 0.3), value: viewModel.recordAvailability)
                     
                     Spacer()
                 }
@@ -176,8 +244,14 @@ struct HomeView: View {
                 // ✅ 转场动画优化：平滑过渡
                 .animation(.spring(response: 0.6, dampingFraction: 0.8), value: isShowingResult)
             }
-            .navigationTitle("Lyra")
+            // ✅ Listen 页面不显示导航标题
             .navigationBarTitleDisplayMode(.large)
+            .toolbar {
+                // ✅ 隐藏导航标题
+                ToolbarItem(placement: .principal) {
+                    EmptyView()
+                }
+            }
             
             // Subscription Sheet
             .sheet(isPresented: $showSubscriptionSheet) {
@@ -204,8 +278,11 @@ struct HomeView: View {
             // ✅ 播放器 overlay（浮在内容上方，不占用布局空间）
             .overlay(alignment: .center) {
                 if isShowingResult {
+                    // ✅ 移除顶部的 Spacer，让播放器稍微靠下，更符合视觉习惯
                     VStack {
+                        // ✅ 固定顶部间距，而不是占满空间
                         Spacer()
+                            .frame(height: 60)
                         
                         // Lyra 共情回复转场（在播放器之前显示）
                         if viewModel.showLyraReply {
@@ -274,6 +351,41 @@ struct HomeView: View {
                     viewModel.handleNotificationSongId(songId)
                 }
             }
+            // ✅ 当 HomeView 显示时，检查并重置每日配额（如果日期已变化）
+            .onAppear {
+                Task {
+                    await checkAndResetDailyQuota()
+                }
+            }
+        }
+    }
+    
+    // MARK: - Daily Quota Reset Check
+    
+    /// 检查并重置每日配额（如果日期已变化）
+    private func checkAndResetDailyQuota() async {
+        guard firebaseService.isAuthenticated else { return }
+        
+        do {
+            let functions = Functions.functions()
+            let checkFunction = functions.httpsCallable("checkAndResetDailyQuota")
+            
+            let result = try await checkFunction.call()
+            
+            if let data = result.data as? [String: Any],
+               let success = data["success"] as? Bool,
+               success {
+                if let reset = data["reset"] as? Bool, reset {
+                    Logger.info("Daily quota reset: \(data["message"] as? String ?? "success")", category: "HomeView")
+                    // 重置后刷新用户数据
+                    await firebaseService.refreshUserData()
+                } else {
+                    Logger.debug("Daily quota check: \(data["message"] as? String ?? "no reset needed")", category: "HomeView")
+                }
+            }
+        } catch {
+            Logger.warning("Failed to check/reset daily quota: \(error.localizedDescription)", category: "HomeView")
+            // 不显示错误给用户，静默失败
         }
     }
     
@@ -299,14 +411,52 @@ struct HomeView: View {
     
     // MARK: - Record Button
     
+    @State private var orbScale: CGFloat = 1.0
+    @State private var orbRotation: Double = 0
+    
     private var recordButtonLabel: some View {
         ZStack {
+            // ✅ 外圈光晕（呼吸效果）
+            Circle()
+                .fill(
+                    RadialGradient(
+                        colors: [.purple.opacity(0.3), .pink.opacity(0.1)],
+                        center: .center,
+                        startRadius: 30,
+                        endRadius: 80
+                    )
+                )
+                .frame(width: 160, height: 160)
+                .blur(radius: 15)
+                .scaleEffect(orbScale)
+            
+            // ✅ 主按钮（呼吸的 Orb）
             Circle()
                 .fill(recordButtonGradient)
                 .frame(width: 100, height: 100)
                 .shadow(color: .purple.opacity(0.5), radius: 20)
+                .scaleEffect(orbScale)
+                .rotationEffect(.degrees(orbRotation))
             
             recordButtonIcon
+        }
+        .onAppear {
+            startBreathingAnimation()
+        }
+    }
+    
+    private func startBreathingAnimation() {
+        // ✅ 呼吸动画（仅在非录音且可用时）
+        if !viewModel.isRecording && viewModel.recordAvailability == .available {
+            withAnimation(.easeInOut(duration: 3.0).repeatForever(autoreverses: true)) {
+                orbScale = 1.15
+            }
+            withAnimation(.linear(duration: 15).repeatForever(autoreverses: false)) {
+                orbRotation = 360
+            }
+        } else {
+            orbScale = 1.0
+            orbRotation = 0
         }
     }
     
@@ -339,9 +489,8 @@ struct HomeView: View {
                     .scaleEffect(1.2)
                 
             case .limitReached:
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 32, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.7))
+                // ✅ 移除 X 图标，在 LyraRestingView 中显示 Orb
+                EmptyView()
                 
             case .available:
                 Image(systemName: "mic.fill")

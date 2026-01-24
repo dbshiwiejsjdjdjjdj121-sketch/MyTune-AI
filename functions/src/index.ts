@@ -44,8 +44,15 @@ class GeminiRequestQueue {
         const result = await item.fn();
         this.lastRequestTime = Date.now();
         item.resolve(result);
-      } catch (error) {
+      } catch (error: any) {
+        // ✅ 改进错误处理：记录错误但不阻塞队列
+        console.error(`❌ Gemini API request failed in queue:`, error.message || error);
+        if (error.status || error.response?.status) {
+          console.error(`   HTTP Status: ${error.status || error.response.status}`);
+        }
+        // ✅ 确保错误被正确传递给调用者，但队列继续处理
         item.reject(error);
+        // ✅ 继续处理队列中的下一个请求（不因为单个失败而停止）
       }
     }
     
@@ -158,9 +165,15 @@ function checkCreditConsumption(
     const lastDailyResetDate = user.lastDailyResetDate || null;
     const shouldResetDaily = lastDailyResetDate !== todayString;
     
+    // ✅ 确保配额字段都有默认值（防止新订阅用户字段缺失）
     const dailyQuotaUsed = shouldResetDaily ? 0 : (user.dailyQuotaUsed || 0);
-    const dailyQuotaLimit = user.dailyQuotaLimit || 5;
+    const dailyQuotaLimit = user.dailyQuotaLimit || 5; // 默认 5 首
     const dailyQuotaReserved = shouldResetDaily ? 0 : (user.dailyQuotaReserved || 0);
+    
+    // ✅ 如果 lastDailyResetDate 不存在，视为需要重置（新订阅用户）
+    if (lastDailyResetDate === null) {
+      console.log(`⚠️ User ${user.id || 'unknown'} is subscribed but missing lastDailyResetDate, treating as reset needed`);
+    }
     
     if (dailyQuotaUsed + dailyQuotaReserved >= dailyQuotaLimit) {
       return { allowed: false, reason: "DAILY_QUOTA_EXCEEDED" };
@@ -415,120 +428,234 @@ export const generateSong = functions.https.onCall(async (data, context) => {
   const userRef = db.collection("users").doc(uid);
   const now = admin.firestore.Timestamp.now();
 
-  // 2. Transaction #1：检查配额 + 占位（原子操作）
+  // 2. Transaction #1：检查配额 + 占位（原子操作，带重试机制）
   let creditDecision: CreditDecision;
   let shouldConsumeQuota = false;
   
-  try {
-    await db.runTransaction(async (transaction) => {
-      const userDoc = await transaction.get(userRef);
-      
-      if (!userDoc.exists) {
-        // Transaction 内抛普通 Error
-        throw new Error("USER_NOT_FOUND");
-      }
-
-      const user = userDoc.data()!;
-      
-      // Helper: 获取今天的日期字符串（YYYY-MM-DD）
-      const getTodayString = (timestamp: admin.firestore.Timestamp): string => {
-        const date = timestamp.toDate();
-        const year = date.getUTCFullYear();
-        const month = String(date.getUTCMonth() + 1).padStart(2, '0');
-        const day = String(date.getUTCDate()).padStart(2, '0');
-        return `${year}-${month}-${day}`;
-      };
-      
-      // ⭐ 新增：每日配额重置逻辑（如果日期变化）
-      const todayString = getTodayString(now);
-      const lastDailyResetDate = user.lastDailyResetDate || null;
-      const shouldResetDaily = lastDailyResetDate !== todayString;
-      
-      if (shouldResetDaily) {
-        transaction.update(userRef, {
-          dailyQuotaUsed: 0,
-          dailyQuotaReserved: 0,
-          lastDailyResetDate: todayString
-        });
-        // 更新 user 对象用于后续检查
-        user.dailyQuotaUsed = 0;
-        user.dailyQuotaReserved = 0;
-        user.lastDailyResetDate = todayString;
-        console.log(`🔄 Daily quota reset for user ${uid} (date changed from ${lastDailyResetDate} to ${todayString})`);
-      }
-      
-      // ⭐ 新增：过期清理逻辑（最廉价的保底方案）
-      // 如果 dailyQuotaReserved > 0 且 lastCreationDate 超过 30 分钟，自动清理
-      const dailyQuotaReserved = user.dailyQuotaReserved || 0;
-      if (dailyQuotaReserved > 0 && user.lastCreationDate) {
-        const toMillis = (dateValue: any): number | null => {
-          if (!dateValue) return null;
-          if (dateValue.toMillis && typeof dateValue.toMillis === 'function') {
-            return dateValue.toMillis();
-          }
-          if (typeof dateValue === 'string') {
-            const date = new Date(dateValue);
-            if (!isNaN(date.getTime())) {
-              return date.getTime();
-            }
-          }
-          return null;
+  // ✅ Transaction 重试机制（处理并发冲突和临时网络问题）
+  const maxTransactionRetries = 3;
+  let transactionError: any = null;
+  
+  for (let retryAttempt = 0; retryAttempt < maxTransactionRetries; retryAttempt++) {
+    try {
+      await db.runTransaction(async (transaction) => {
+        const userDoc = await transaction.get(userRef);
+        
+        // Helper: 获取今天的日期字符串（YYYY-MM-DD）
+        const getTodayString = (timestamp: admin.firestore.Timestamp): string => {
+          const date = timestamp.toDate();
+          const year = date.getUTCFullYear();
+          const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+          const day = String(date.getUTCDate()).padStart(2, '0');
+          return `${year}-${month}-${day}`;
         };
         
-        const lastCreationMillis = toMillis(user.lastCreationDate);
-        if (lastCreationMillis !== null) {
-          const minutesSinceLastCreation = (now.toMillis() - lastCreationMillis) / (1000 * 60);
-          if (minutesSinceLastCreation > 30) {
-            // 超过 30 分钟，强制清理过期占位
+        const todayString = getTodayString(now);
+        
+        // ✅ 修复：如果用户文档不存在，自动创建默认用户文档
+        if (!userDoc.exists) {
+          console.log(`🔧 User document not found for ${uid}, auto-creating default user document`);
+          
+          const defaultUser = {
+            isPro: false,
+            subscriptionTier: "none",
+            dailyQuotaUsed: 0,
+            dailyQuotaReserved: 0,
+            dailyQuotaLimit: 5,
+            lastDailyResetDate: todayString,
+            freeQuotaUsed: 0,
+            freeQuotaLimit: 5,
+            hasSeenOnboarding: false
+          };
+          
+          // 在 Transaction 中创建用户文档
+          transaction.set(userRef, defaultUser);
+          
+          console.log(`✅ Auto-created user document for ${uid} with default values`);
+          
+          // 使用默认用户对象继续后续逻辑
+          const user = defaultUser;
+          
+          // 检查配额决策（新用户可以使用免费配额）
+          creditDecision = checkCreditConsumption(user, now);
+          
+          if (!creditDecision.allowed) {
+            // Transaction 内抛普通 Error，用 message 标识错误类型
+            switch (creditDecision.reason) {
+              case "DAILY_QUOTA_EXCEEDED":
+                throw new Error("DAILY_QUOTA_EXCEEDED");
+              case "FREE_QUOTA_EXCEEDED":
+                throw new Error("FREE_QUOTA_EXCEEDED");
+              case "NEED_SUBSCRIPTION":
+                throw new Error("NEED_SUBSCRIPTION");
+            }
+          }
+          
+          // 根据配额类型占位对应的配额
+          if (creditDecision.reason === "ALLOW_FREE_QUOTA") {
+            // 新用户：占位免费配额
             transaction.update(userRef, {
-              dailyQuotaReserved: 0
+              freeQuotaUsed: admin.firestore.FieldValue.increment(1),
+              lastCreationDate: now
             });
-            console.log(`⚠️ Auto-cleared stale dailyQuotaReserved (${dailyQuotaReserved}) for user ${uid} after ${Math.round(minutesSinceLastCreation)} minutes`);
-            // 更新 user 对象用于后续检查
-            user.dailyQuotaReserved = 0;
+            
+            shouldConsumeQuota = true;
+            
+            console.log(`User ${uid} (new) reserved free quota, freeQuotaUsed incremented, lastCreationDate updated`);
+          }
+          
+          // ✅ 新用户创建完成，跳出 Transaction
+          return;
+        }
+
+        const user = userDoc.data()!;
+        
+        // ⭐ 新增：每日配额重置逻辑（如果日期变化）
+        const lastDailyResetDate = user.lastDailyResetDate || null;
+        const shouldResetDaily = lastDailyResetDate !== todayString;
+        
+        // ✅ 如果是订阅用户但配额字段缺失，也进行初始化
+        const isSubscribed = user.isPro && user.subscriptionTier !== "none";
+        const needsInitialization = isSubscribed && (
+          user.dailyQuotaLimit === undefined || 
+          user.dailyQuotaLimit === null ||
+          user.lastDailyResetDate === undefined ||
+          user.lastDailyResetDate === null
+        );
+        
+        if (shouldResetDaily || needsInitialization) {
+          const updateFields: any = {
+            dailyQuotaUsed: 0,
+            dailyQuotaReserved: 0,
+            lastDailyResetDate: todayString
+          };
+          
+          // ✅ 如果 dailyQuotaLimit 缺失，也初始化它
+          if (needsInitialization && (user.dailyQuotaLimit === undefined || user.dailyQuotaLimit === null)) {
+            updateFields.dailyQuotaLimit = 5;
+            console.log(`🔧 Initializing missing dailyQuotaLimit for subscribed user ${uid}`);
+          }
+          
+          transaction.update(userRef, updateFields);
+          
+          // 更新 user 对象用于后续检查
+          user.dailyQuotaUsed = 0;
+          user.dailyQuotaReserved = 0;
+          user.lastDailyResetDate = todayString;
+          if (updateFields.dailyQuotaLimit !== undefined) {
+            user.dailyQuotaLimit = 5;
+          }
+          
+          if (needsInitialization) {
+            console.log(`🔧 Daily quota initialized for subscribed user ${uid} (missing fields)`);
+          } else {
+            console.log(`🔄 Daily quota reset for user ${uid} (date changed from ${lastDailyResetDate} to ${todayString})`);
           }
         }
-      }
-      
-      // 检查配额决策
-      creditDecision = checkCreditConsumption(user, now);
-      
-      if (!creditDecision.allowed) {
-        // Transaction 内抛普通 Error，用 message 标识错误类型
-        switch (creditDecision.reason) {
-          case "DAILY_QUOTA_EXCEEDED":
-            throw new Error("DAILY_QUOTA_EXCEEDED");
-          case "FREE_QUOTA_EXCEEDED":
-            throw new Error("FREE_QUOTA_EXCEEDED");
-          case "NEED_SUBSCRIPTION":
-            throw new Error("NEED_SUBSCRIPTION");
+        
+        // ⭐ 新增：过期清理逻辑（最廉价的保底方案）
+        // 如果 dailyQuotaReserved > 0 且 lastCreationDate 超过 30 分钟，自动清理
+        const dailyQuotaReserved = user.dailyQuotaReserved || 0;
+        if (dailyQuotaReserved > 0 && user.lastCreationDate) {
+          const toMillis = (dateValue: any): number | null => {
+            if (!dateValue) return null;
+            if (dateValue.toMillis && typeof dateValue.toMillis === 'function') {
+              return dateValue.toMillis();
+            }
+            if (typeof dateValue === 'string') {
+              const date = new Date(dateValue);
+              if (!isNaN(date.getTime())) {
+                return date.getTime();
+              }
+            }
+            return null;
+          };
+          
+          const lastCreationMillis = toMillis(user.lastCreationDate);
+          if (lastCreationMillis !== null) {
+            const minutesSinceLastCreation = (now.toMillis() - lastCreationMillis) / (1000 * 60);
+            if (minutesSinceLastCreation > 30) {
+              // 超过 30 分钟，强制清理过期占位
+              transaction.update(userRef, {
+                dailyQuotaReserved: 0
+              });
+              console.log(`⚠️ Auto-cleared stale dailyQuotaReserved (${dailyQuotaReserved}) for user ${uid} after ${Math.round(minutesSinceLastCreation)} minutes`);
+              // 更新 user 对象用于后续检查
+              user.dailyQuotaReserved = 0;
+            }
+          }
         }
+        
+        // 检查配额决策
+        creditDecision = checkCreditConsumption(user, now);
+        
+        if (!creditDecision.allowed) {
+          // Transaction 内抛普通 Error，用 message 标识错误类型
+          switch (creditDecision.reason) {
+            case "DAILY_QUOTA_EXCEEDED":
+              throw new Error("DAILY_QUOTA_EXCEEDED");
+            case "FREE_QUOTA_EXCEEDED":
+              throw new Error("FREE_QUOTA_EXCEEDED");
+            case "NEED_SUBSCRIPTION":
+              throw new Error("NEED_SUBSCRIPTION");
+          }
+        }
+        
+        // 根据配额类型占位对应的配额
+        if (creditDecision.reason === "ALLOW_SUBSCRIPTION") {
+          // 订阅用户：占位每日配额
+          transaction.update(userRef, {
+            dailyQuotaReserved: admin.firestore.FieldValue.increment(1),
+            lastCreationDate: now  // 记录最后创建时间，用于过期清理
+          });
+          
+          shouldConsumeQuota = true;
+          
+          console.log(`User ${uid} reserved daily quota, dailyQuotaReserved incremented, lastCreationDate updated`);
+        } else if (creditDecision.reason === "ALLOW_FREE_QUOTA") {
+          // 未订阅用户：占位免费配额
+          transaction.update(userRef, {
+            freeQuotaUsed: admin.firestore.FieldValue.increment(1),
+            lastCreationDate: now  // 记录最后创建时间，用于过期清理
+          });
+          
+          shouldConsumeQuota = true;
+          
+          console.log(`User ${uid} reserved free quota, freeQuotaUsed incremented, lastCreationDate updated`);
+        }
+      });
+      
+      // ✅ Transaction 成功，跳出重试循环
+      transactionError = null;
+      break;
+      
+    } catch (error: any) {
+      transactionError = error;
+      
+      // ✅ 如果是配额相关的错误，不重试，直接抛出
+      // 注意：USER_NOT_FOUND 错误现在不应该出现（已自动创建用户文档），但保留处理以防万一
+      if (error.message === "DAILY_QUOTA_EXCEEDED" || 
+          error.message === "FREE_QUOTA_EXCEEDED" || 
+          error.message === "NEED_SUBSCRIPTION") {
+        break; // 跳出重试循环，直接处理错误
       }
       
-      // 根据配额类型占位对应的配额
-      if (creditDecision.reason === "ALLOW_SUBSCRIPTION") {
-        // 订阅用户：占位每日配额
-        transaction.update(userRef, {
-          dailyQuotaReserved: admin.firestore.FieldValue.increment(1),
-          lastCreationDate: now  // 记录最后创建时间，用于过期清理
-        });
-        
-        shouldConsumeQuota = true;
-        
-        console.log(`User ${uid} reserved daily quota, dailyQuotaReserved incremented, lastCreationDate updated`);
-      } else if (creditDecision.reason === "ALLOW_FREE_QUOTA") {
-        // 未订阅用户：占位免费配额
-        transaction.update(userRef, {
-          freeQuotaUsed: admin.firestore.FieldValue.increment(1),
-          lastCreationDate: now  // 记录最后创建时间，用于过期清理
-        });
-        
-        shouldConsumeQuota = true;
-        
-        console.log(`User ${uid} reserved free quota, freeQuotaUsed incremented, lastCreationDate updated`);
+      // ✅ 如果是最后一次重试，记录错误并跳出
+      if (retryAttempt >= maxTransactionRetries - 1) {
+        console.error(`Transaction failed after ${maxTransactionRetries} attempts:`, error.message);
+        break;
       }
-    });
-  } catch (error: any) {
+      
+      // ✅ 计算退避延迟（指数退避）
+      const backoffDelay = Math.min(1000 * Math.pow(2, retryAttempt), 5000);
+      console.warn(`Transaction conflict/error (attempt ${retryAttempt + 1}/${maxTransactionRetries}), retrying in ${backoffDelay}ms...`);
+      await new Promise(resolve => setTimeout(resolve, backoffDelay));
+    }
+  }
+  
+  // ✅ 处理 Transaction 错误
+  if (transactionError) {
+    const error = transactionError;
     // Transaction 外统一转换为 HttpsError
     if (error.message === "USER_NOT_FOUND") {
       throw new functions.https.HttpsError(
@@ -835,69 +962,7 @@ async function actuallyGenerateSong(
     await songRef.update(updateData);
     console.log("✅ Song document updated with final audio URL");
 
-    // 9. 发送推送通知（新增）
-    try {
-      const userRef = db.collection("users").doc(uid);
-      const userDoc = await userRef.get();
-      
-      if (userDoc.exists) {
-        const userData = userDoc.data();
-        const fcmToken = userData?.fcmToken;
-        
-        if (fcmToken) {
-          const message = {
-            notification: {
-              title: "Lyra's Gift",
-              body: "I've finished your song. Come and listen...",
-            },
-            data: {
-              songId: songId,
-              type: "song_completed",
-            },
-            token: fcmToken,
-            apns: {
-              payload: {
-                aps: {
-                  sound: "default",
-                  badge: 1,
-                },
-              },
-            },
-          };
-          
-          try {
-            await admin.messaging().send(message);
-            console.log(`✅ Push notification sent to user ${uid} for song ${songId}`);
-          } catch (notificationError: any) {
-            console.error(`⚠️ Failed to send notification: ${notificationError.message}`);
-            console.error(`   Error code: ${notificationError.code}`);
-            
-            // ✅ 如果是 Token 无效，清除无效的 Token
-            if (notificationError.code === 'messaging/invalid-registration-token' || 
-                notificationError.code === 'messaging/registration-token-not-registered') {
-              try {
-                await userRef.update({
-                  fcmToken: admin.firestore.FieldValue.delete(),
-                  fcmTokenError: notificationError.code,
-                  fcmTokenErrorAt: admin.firestore.FieldValue.serverTimestamp(),
-                });
-                console.log(`   ℹ️ Invalid FCM token removed from user document`);
-              } catch (updateError: any) {
-                console.error(`   ⚠️ Failed to remove invalid token: ${updateError.message}`);
-              }
-            }
-            // 不抛出错误，通知失败不影响主流程
-          }
-        } else {
-          console.log(`ℹ️ User ${uid} has no FCM token, skipping notification`);
-        }
-      }
-    } catch (error: any) {
-      console.error(`⚠️ Error sending notification: ${error.message}`);
-      // 不抛出错误，通知失败不影响主流程
-    }
-
-    // 10. 确认配额消耗
+    // 9. 确认配额消耗
     // 订阅用户：每日配额占位 -> 实际消耗（dailyQuotaReserved -1, dailyQuotaUsed +1）
     // 未订阅用户：免费配额已在占位时直接消费（freeQuotaUsed +1），无需再次确认
     const userRef = db.collection("users").doc(uid);
@@ -1360,10 +1425,11 @@ async function generateSongWithMureka(
 
 /**
  * 轮询 Mureka 任务状态（基于官方文档）
+ * ✅ 改进：增加轮询次数和超时容错
  */
 async function pollMurekaTask(
   taskId: string,
-  maxAttempts: number = 60,
+  maxAttempts: number = 80,  // ✅ 从 60 增加到 80（约 6.7 分钟，给生成更多时间）
   intervalMs: number = 5000
 ): Promise<{
   status: string;
@@ -1373,6 +1439,10 @@ async function pollMurekaTask(
 }> {
   const MUREKA_API_KEY = process.env.MUREKA_API_KEY?.trim();
   const axios = require("axios");
+  
+  // ✅ 跟踪连续超时次数，避免无限重试
+  let consecutiveTimeouts = 0;
+  const maxConsecutiveTimeouts = 5;
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     try {
@@ -1382,9 +1452,12 @@ async function pollMurekaTask(
           headers: {
             Authorization: `Bearer ${MUREKA_API_KEY}`,
           },
-          timeout: 10000,  // ✅ 10 秒请求超时，避免单个请求卡住
+          timeout: 15000,  // ✅ 从 10 秒增加到 15 秒，给网络更多时间
         }
       );
+      
+      // ✅ 成功请求后重置连续超时计数
+      consecutiveTimeouts = 0;
 
       const taskData = response.data;
       const status = taskData.status || taskData.state;
@@ -1452,10 +1525,24 @@ async function pollMurekaTask(
         }
         console.error(`❌ Mureka API error (${error.response.status}):`, error.response.data);
       } else if (error.code === 'ECONNABORTED' || error.message?.includes('timeout')) {
-        // 超时错误
-        console.warn(`⚠️ Request timeout for task ${taskId} (attempt ${attempt + 1}), retrying...`);
+        // ✅ 超时错误：增加连续超时计数
+        consecutiveTimeouts++;
+        console.warn(`⚠️ Request timeout for task ${taskId} (attempt ${attempt + 1}/${maxAttempts}, consecutive timeouts: ${consecutiveTimeouts})`);
+        
+        // ✅ 如果连续超时次数过多，提前失败（可能是网络问题）
+        if (consecutiveTimeouts >= maxConsecutiveTimeouts) {
+          console.error(`❌ Too many consecutive timeouts (${consecutiveTimeouts}), giving up`);
+          throw new Error(`Network timeout: Too many consecutive request timeouts. Please check your network connection.`);
+        }
+        
+        // ✅ 超时后等待更长时间再重试（给网络恢复时间）
+        const timeoutBackoff = Math.min(intervalMs * (1 + consecutiveTimeouts * 0.5), intervalMs * 3);
+        console.log(`   ⏳ Waiting ${timeoutBackoff}ms before retry (timeout backoff)...`);
+        await new Promise((resolve) => setTimeout(resolve, timeoutBackoff));
+        continue; // 继续下一次循环，不增加 attempt
       } else {
         // 其他错误
+        consecutiveTimeouts = 0; // 重置连续超时计数
         console.error(`❌ Error polling Mureka task ${taskId} (attempt ${attempt + 1}):`, error.message);
       }
       
@@ -1469,7 +1556,7 @@ async function pollMurekaTask(
     }
   }
 
-  throw new Error("Mureka task timeout after 5 minutes");
+  throw new Error(`Mureka task timeout after ${Math.round(maxAttempts * intervalMs / 1000 / 60)} minutes`);
 }
 
 /**
@@ -2142,6 +2229,7 @@ webhookApp.post('/', async (req, res) => {
           }
 
           console.log(`✅ Song ${songId} completed successfully via webhook`);
+          
           res.status(200).send("OK");
         } catch (error: any) {
           console.error(`Error processing successful prediction for song ${songId}:`, error);
@@ -2219,118 +2307,287 @@ export const replicateWebhook = functions
   .https.onRequest(webhookApp);
 
 /**
- * 测试推送通知的 Cloud Function
- * 
- * 使用方法：
- * POST https://{region}-{project-id}.cloudfunctions.net/testPushNotification
- * Body: { "userId": "your-user-id", "songId": "test-song-123" }
- * 
- * 或者通过浏览器访问（GET）：
- * https://{region}-{project-id}.cloudfunctions.net/testPushNotification?userId=your-user-id&songId=test-song-123
+ * ✅ 新增：同步 RevenueCat 订阅状态到 Firestore
+ * 客户端从 RevenueCat 获取订阅信息后，调用此函数更新 Firestore
  */
-export const testPushNotification = functions.https.onRequest(async (req, res) => {
-  // 设置 CORS
-  res.set('Access-Control-Allow-Origin', '*');
-  res.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.set('Access-Control-Allow-Headers', 'Content-Type');
-
-  if (req.method === 'OPTIONS') {
-    res.status(204).send('');
-    return;
+export const syncSubscriptionStatus = functions.https.onCall(async (data, context) => {
+  // 1. 验证认证
+  if (!context.auth) {
+    throw new functions.https.HttpsError(
+      "unauthenticated",
+      "User must be authenticated"
+    );
   }
 
+  const uid = context.auth.uid;
+  const subscriptionData = data.subscriptionData; // { isPro: boolean, subscriptionTier: string }
+
+  if (!subscriptionData) {
+    throw new functions.https.HttpsError(
+      "invalid-argument",
+      "subscriptionData is required"
+    );
+  }
+
+  const db = admin.firestore();
+  const userRef = db.collection("users").doc(uid);
+
   try {
-    // 获取参数（支持 GET 和 POST）
-    const userId = req.body?.userId || req.query?.userId;
-    const songId = req.body?.songId || req.query?.songId || `test-song-${Date.now()}`;
-
-    if (!userId) {
-      res.status(400).json({
-        error: 'Missing userId parameter',
-        usage: {
-          get: '?userId=your-user-id&songId=optional-song-id',
-          post: '{ "userId": "your-user-id", "songId": "optional-song-id" }'
-        }
-      });
-      return;
-    }
-
-    console.log(`🧪 测试推送通知 - 用户: ${userId}, 歌曲: ${songId}`);
-
-    // 初始化 Firestore
-    const db = admin.firestore();
-
-    // 1. 获取用户的 FCM Token
-    const userRef = db.collection('users').doc(userId);
+    // 检查用户文档是否存在
     const userDoc = await userRef.get();
-
     if (!userDoc.exists) {
-      res.status(404).json({ error: `用户 ${userId} 不存在` });
-      return;
+      throw new functions.https.HttpsError(
+        "not-found",
+        "User document not found"
+      );
     }
 
-    const userData = userDoc.data();
-    const fcmToken = userData?.fcmToken;
+    const currentUser = userDoc.data()!;
+    const wasSubscribed = currentUser.isPro && currentUser.subscriptionTier !== "none";
+    const isNowSubscribed = subscriptionData.isPro && subscriptionData.subscriptionTier !== "none";
 
-    if (!fcmToken) {
-      res.status(404).json({
-        error: `用户 ${userId} 没有 FCM Token`,
-        hint: '请确保 App 已运行并授予通知权限'
-      });
-      return;
-    }
-
-    // 2. 构建推送消息
-    const message = {
-      notification: {
-        title: "Lyra's Gift",
-        body: "I've finished your song. Come and listen...",
-      },
-      data: {
-        songId: songId,
-        type: "song_completed",
-      },
-      token: fcmToken,
-      apns: {
-        payload: {
-          aps: {
-            sound: "default",
-            badge: 1,
-          },
-        },
-      },
+    // 构建更新数据
+    const updateData: any = {
+      isPro: subscriptionData.isPro || false,
+      subscriptionTier: subscriptionData.subscriptionTier || "none",
     };
 
-    // 3. 发送推送通知
-    const messageId = await admin.messaging().send(message);
-
-    console.log(`✅ 推送通知发送成功 - Message ID: ${messageId}`);
-
-    res.status(200).json({
-      success: true,
-      message: '推送通知已发送',
-      messageId: messageId,
-      userId: userId,
-      songId: songId,
-      fcmToken: fcmToken.substring(0, 20) + '...',
-    });
-
-  } catch (error: any) {
-    console.error(`❌ 推送通知发送失败:`, error);
-
-    let errorMessage = error.message;
-    let errorCode = error.code;
-
-    if (error.code === 'messaging/invalid-registration-token') {
-      errorMessage = 'FCM Token 无效或已过期，请重新运行 App 获取新的 Token';
-    } else if (error.code === 'messaging/registration-token-not-registered') {
-      errorMessage = 'FCM Token 未注册，用户可能已卸载 App';
+    // ✅ 如果用户从免费转为订阅，初始化每日配额系统
+    // 注意：免费配额（freeQuotaUsed）不会被重置，因为这是用户已经消费的
+    // 订阅后，用户将使用每日配额（dailyQuotaUsed），每日会自动重置
+    if (!wasSubscribed && isNowSubscribed) {
+      // Helper: 获取今天的日期字符串（YYYY-MM-DD）
+      const getTodayString = (): string => {
+        const now = new Date();
+        const year = now.getUTCFullYear();
+        const month = String(now.getUTCMonth() + 1).padStart(2, '0');
+        const day = String(now.getUTCDate()).padStart(2, '0');
+        return `${year}-${month}-${day}`;
+      };
+      
+      const todayString = getTodayString();
+      
+      // ✅ 初始化订阅用户的每日配额字段
+      updateData.dailyQuotaReserved = 0; // 清理占位
+      updateData.dailyQuotaLimit = 5; // 初始化每日配额限制
+      updateData.dailyQuotaUsed = 0; // 初始化已使用配额（新订阅用户从 0 开始）
+      updateData.lastDailyResetDate = todayString; // 初始化重置日期（今天）
+      
+      console.log(`✅ User ${uid} subscribed, initialized daily quota system:`);
+      console.log(`   - dailyQuotaLimit: 5`);
+      console.log(`   - dailyQuotaUsed: 0 (fresh start)`);
+      console.log(`   - dailyQuotaReserved: 0 (cleared)`);
+      console.log(`   - lastDailyResetDate: ${todayString}`);
+      console.log(`   - freeQuotaUsed preserved: ${currentUser.freeQuotaUsed || 0}`);
     }
 
-    res.status(500).json({
-      success: false,
-      error: errorMessage,
-      errorCode: errorCode,
-    });
+    // ✅ 如果用户从订阅转为免费，清理每日配额占位
+    // 注意：每日配额（dailyQuotaUsed）会在每日自动重置，所以不需要手动清理
+    if (wasSubscribed && !isNowSubscribed) {
+      updateData.dailyQuotaReserved = 0; // 清理占位
+      console.log(`✅ User ${uid} unsubscribed, clearing dailyQuotaReserved`);
+    }
+
+    // ✅ 如果订阅状态未变化，但订阅周期变化（升级/降级），也清理占位
+    if (wasSubscribed && isNowSubscribed && currentUser.subscriptionTier !== subscriptionData.subscriptionTier) {
+      updateData.dailyQuotaReserved = 0; // 清理占位
+      console.log(`✅ User ${uid} changed subscription tier from ${currentUser.subscriptionTier} to ${subscriptionData.subscriptionTier}`);
+    }
+
+    await userRef.update(updateData);
+
+    console.log(`✅ Subscription status synced for user ${uid}:`, updateData);
+
+    return {
+      success: true,
+      subscriptionStatus: {
+        isPro: subscriptionData.isPro,
+        subscriptionTier: subscriptionData.subscriptionTier,
+      },
+    };
+  } catch (error: any) {
+    console.error(`❌ Error syncing subscription status for user ${uid}:`, error);
+    if (error instanceof functions.https.HttpsError) {
+      throw error;
+    }
+    throw new functions.https.HttpsError(
+      "internal",
+      `Failed to sync subscription status: ${error.message}`
+    );
+  }
+});
+
+/**
+ * ✅ 新增：定时任务 - 每天 UTC 00:00 自动重置所有订阅用户的每日配额
+ * 使用 Cloud Scheduler 触发（需要手动配置）
+ */
+export const dailyQuotaReset = functions
+  .runWith({
+    timeoutSeconds: 540,  // 9 分钟（处理大量用户）
+    memory: "512MB",
+  })
+  .pubsub.schedule("0 0 * * *")  // 每天 UTC 00:00（Cron 格式）
+  .timeZone("UTC")
+  .onRun(async (context) => {
+    console.log("🔄 Starting daily quota reset for all subscribed users...");
+    
+    const db = admin.firestore();
+    const now = admin.firestore.Timestamp.now();
+    
+    // Helper: 获取今天的日期字符串（YYYY-MM-DD）
+    const getTodayString = (timestamp: admin.firestore.Timestamp): string => {
+      const date = timestamp.toDate();
+      const year = date.getUTCFullYear();
+      const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+      const day = String(date.getUTCDate()).padStart(2, '0');
+      return `${year}-${month}-${day}`;
+    };
+    
+    const todayString = getTodayString(now);
+    let resetCount = 0;
+    let errorCount = 0;
+    
+    try {
+      // 获取所有订阅用户（isPro = true 且 subscriptionTier != "none"）
+      const usersSnapshot = await db.collection("users")
+        .where("isPro", "==", true)
+        .get();
+      
+      console.log(`📊 Found ${usersSnapshot.size} subscribed users to check`);
+      
+      // 批量处理（每批 500 个）
+      const batchSize = 500;
+      const batches: admin.firestore.DocumentSnapshot[][] = [];
+      
+      for (let i = 0; i < usersSnapshot.size; i += batchSize) {
+        batches.push(Array.from(usersSnapshot.docs.slice(i, i + batchSize)));
+      }
+      
+      for (const batch of batches) {
+        const writeBatch = db.batch();
+        let batchResetCount = 0;
+        
+        for (const userDoc of batch) {
+          const userData = userDoc.data();
+          const lastDailyResetDate = userData?.lastDailyResetDate || null;
+          
+          // 如果日期不同，需要重置
+          if (lastDailyResetDate !== todayString) {
+            writeBatch.update(userDoc.ref, {
+              dailyQuotaUsed: 0,
+              dailyQuotaReserved: 0,
+              lastDailyResetDate: todayString,
+            });
+            batchResetCount++;
+          }
+        }
+        
+        if (batchResetCount > 0) {
+          try {
+            await writeBatch.commit();
+            resetCount += batchResetCount;
+            console.log(`✅ Reset quota for ${batchResetCount} users in this batch`);
+          } catch (error: any) {
+            console.error(`❌ Error resetting batch: ${error.message}`);
+            errorCount += batchResetCount;
+          }
+        }
+      }
+      
+      console.log(`✅ Daily quota reset completed: ${resetCount} users reset, ${errorCount} errors`);
+      return { success: true, resetCount, errorCount };
+      
+    } catch (error: any) {
+      console.error(`❌ Error in daily quota reset: ${error.message}`);
+      throw error;
+    }
+  });
+
+/**
+ * ✅ 新增：检查并重置用户配额（可调用函数）
+ * iOS 端在 App 启动或 HomeView 显示时调用此函数
+ */
+export const checkAndResetDailyQuota = functions.https.onCall(async (data, context) => {
+  // 1. 验证认证
+  if (!context.auth) {
+    throw new functions.https.HttpsError(
+      "unauthenticated",
+      "User must be authenticated"
+    );
+  }
+
+  const uid = context.auth.uid;
+  const db = admin.firestore();
+  const userRef = db.collection("users").doc(uid);
+  const now = admin.firestore.Timestamp.now();
+
+  try {
+    const userDoc = await userRef.get();
+    
+    if (!userDoc.exists) {
+      throw new functions.https.HttpsError(
+        "not-found",
+        "User document not found"
+      );
+    }
+
+    const user = userDoc.data()!;
+    
+    // 只有订阅用户才需要检查每日配额重置
+    const isSubscribed = user.isPro && user.subscriptionTier !== "none";
+    if (!isSubscribed) {
+      return {
+        success: true,
+        reset: false,
+        message: "User is not subscribed, no daily quota to reset",
+      };
+    }
+
+    // Helper: 获取今天的日期字符串（YYYY-MM-DD）
+    const getTodayString = (timestamp: admin.firestore.Timestamp): string => {
+      const date = timestamp.toDate();
+      const year = date.getUTCFullYear();
+      const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+      const day = String(date.getUTCDate()).padStart(2, '0');
+      return `${year}-${month}-${day}`;
+    };
+
+    const todayString = getTodayString(now);
+    const lastDailyResetDate = user.lastDailyResetDate || null;
+    const shouldResetDaily = lastDailyResetDate !== todayString;
+
+    if (shouldResetDaily) {
+      await userRef.update({
+        dailyQuotaUsed: 0,
+        dailyQuotaReserved: 0,
+        lastDailyResetDate: todayString,
+      });
+      
+      console.log(`✅ Daily quota reset for user ${uid} (date changed from ${lastDailyResetDate} to ${todayString})`);
+      
+      return {
+        success: true,
+        reset: true,
+        message: "Daily quota reset successfully",
+        lastResetDate: lastDailyResetDate,
+        newResetDate: todayString,
+      };
+    } else {
+      return {
+        success: true,
+        reset: false,
+        message: "Daily quota already reset today",
+        lastResetDate: lastDailyResetDate,
+      };
+    }
+  } catch (error: any) {
+    console.error(`❌ Error checking/resetting daily quota for user ${uid}:`, error);
+    if (error instanceof functions.https.HttpsError) {
+      throw error;
+    }
+    throw new functions.https.HttpsError(
+      "internal",
+      `Failed to check/reset daily quota: ${error.message}`
+    );
   }
 });
