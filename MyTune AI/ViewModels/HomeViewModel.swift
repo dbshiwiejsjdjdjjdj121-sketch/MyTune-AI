@@ -51,8 +51,6 @@ final class HomeViewModel {
     
     // MARK: - Player State
     var currentPlayingSong: Song?
-    var showLyraReply = false
-    var lyraReplyText: String = ""
     
     // 移除试用期相关状态（已不再使用）
     
@@ -646,15 +644,9 @@ final class HomeViewModel {
                                 // 设置当前播放歌曲
                                 self.currentPlayingSong = song
                                 
-                                // 显示 Lyra 的共情回复（如果有）
-                                if let reply = song.empatheticReply, !reply.isEmpty {
-                                    self.lyraReplyText = reply
-                                    self.showLyraReply = true
-                                } else {
-                                    // 如果没有共情回复，直接开始播放
-                                    Task {
-                                        try? await self.audioPlayerService.play(song: song)
-                                    }
+                                // 直接开始播放
+                                Task {
+                                    try? await self.audioPlayerService.play(song: song)
                                 }
                             }
                             
@@ -735,36 +727,17 @@ final class HomeViewModel {
     
     // MARK: - Player Methods
     
-    /// 处理 Lyra 回复转场完成
-    func handleLyraReplyTransitionComplete() {
-        showLyraReply = false
-        
-        // 开始流式播放
-        if let song = currentPlayingSong {
-            Task {
-                do {
-                    try await audioPlayerService.play(song: song)
-                    Logger.info("Started streaming playback", category: "HomeViewModel")
-                } catch {
-                    Logger.error("Failed to start playback: \(error.localizedDescription)", category: "HomeViewModel")
-                }
-            }
-        }
-    }
-    
     /// 停止播放并重置
     func stopPlayback() {
         audioPlayerService.stop()
         currentPlayingSong = nil
-        showLyraReply = false
-        lyraReplyText = ""
     }
     
     // MARK: - Notification Handler
     
     /// 处理从推送通知点击跳转过来的歌曲
     func handleNotificationSongId(_ songId: String) {
-        Logger.info("处理通知歌曲: \(songId)", category: "HomeViewModel")
+        Logger.info("Handling notification song: \(songId)", category: "HomeViewModel")
         
         // 加载歌曲并显示播放器
         Task {
@@ -776,34 +749,28 @@ final class HomeViewModel {
                     await MainActor.run {
                         self.currentPlayingSong = song
                         
-                        // 如果有共情回复，先显示回复
-                        if let reply = song.empatheticReply, !reply.isEmpty {
-                            self.lyraReplyText = reply
-                            self.showLyraReply = true
-                        } else {
-                            // 直接播放
-                            Task {
-                                do {
-                                    try await self.audioPlayerService.play(song: song)
-                                    Logger.info("从通知启动播放成功", category: "HomeViewModel")
-                                } catch {
-                                    Logger.warning("从通知启动播放失败: \(error.localizedDescription)", category: "HomeViewModel")
-                                }
+                        // 直接播放
+                        Task {
+                            do {
+                                try await self.audioPlayerService.play(song: song)
+                                Logger.info("Playback started from notification", category: "HomeViewModel")
+                            } catch {
+                                Logger.warning("Failed to start playback from notification: \(error.localizedDescription)", category: "HomeViewModel")
                             }
                         }
                     }
                 } else {
-                    Logger.warning("无法解析歌曲数据: \(songId)", category: "HomeViewModel")
+                    Logger.warning("Failed to parse song data: \(songId)", category: "HomeViewModel")
                     await MainActor.run {
                         self.showError = true
-                        self.errorMessage = "无法加载歌曲数据，请稍后重试"
+                        self.errorMessage = "Unable to load song data. Please try again."
                     }
                 }
             } catch {
-                Logger.warning("加载通知歌曲失败: \(error.localizedDescription)", category: "HomeViewModel")
+                Logger.warning("Failed to load notification song: \(error.localizedDescription)", category: "HomeViewModel")
                 await MainActor.run {
                     self.showError = true
-                    self.errorMessage = "无法加载歌曲，请稍后重试"
+                    self.errorMessage = "Unable to load the song. Please try again."
                 }
             }
         }

@@ -473,17 +473,16 @@ struct PlayerView: View {
     }
     
     private func startLyricTracking() {
-        let service = audioPlayerService
-        let lines = lyricLines
-        
+        // ✅ SwiftUI struct 是值类型，不存在循环引用问题
+        // 但我们需要确保在 View 消失时取消订阅（通过 onDisappear）
         timerCancellable = Timer.publish(every: 0.05, on: .main, in: .common)
             .autoconnect()
             .sink { _ in
                 Task { @MainActor in
-                    let currentTimeMs = Int(service.currentTime * 1000)
+                    let currentTimeMs = Int(audioPlayerService.currentTime * 1000)
                     
                     // 找到当前应该显示的歌词行
-                    if let currentLine = lines.first(where: { line in
+                    if let currentLine = lyricLines.first(where: { line in
                         currentTimeMs >= line.start && currentTimeMs <= line.end
                     }) {
                         updateLyricState(

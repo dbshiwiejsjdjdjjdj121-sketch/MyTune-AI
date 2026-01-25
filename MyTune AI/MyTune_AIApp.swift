@@ -58,7 +58,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         RevenueCatService.shared.configure(apiKey: "appl_uFqbLhIyQqNyDxiMjnbcyEashHH")
         
         // ✅ 监听 Auth 状态变化，设置 Analytics 用户 ID
-        Auth.auth().addStateDidChangeListener { _, user in
+        _ = Auth.auth().addStateDidChangeListener { _, user in
             if let user = user {
                 // ✅ 设置 Analytics 用户 ID
                 AnalyticsService.shared.setUserId(user.uid)

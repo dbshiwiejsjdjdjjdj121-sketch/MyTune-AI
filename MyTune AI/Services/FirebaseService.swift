@@ -70,6 +70,11 @@ final class FirebaseService {
     let db: Firestore
     let storage: Storage
     
+    // ✅ 本地缓存订阅状态
+    private let userDefaults = UserDefaults.standard
+    private let subscriptionStatusKey = "cached_subscription_status_"
+    private let cacheExpirationHours: TimeInterval = 24 * 60 * 60 // 24小时
+    
     private init() {
         self.db = Firestore.firestore()
         self.storage = Storage.storage()
@@ -286,6 +291,58 @@ final class FirebaseService {
         await loadUserData(uid: authResult.user.uid)  // 後台加載真實數據（不阻塞）
     }
     
+    // MARK: - Subscription Status Caching
+    
+    /// 保存订阅状态到本地缓存
+    func cacheSubscriptionStatus(uid: String, isPro: Bool, tier: User.SubscriptionTier) {
+        let key = "\(subscriptionStatusKey)\(uid)"
+        let data: [String: Any] = [
+            "isPro": isPro,
+            "subscriptionTier": tier.rawValue,
+            "cachedAt": Date().timeIntervalSince1970
+        ]
+        userDefaults.set(data, forKey: key)
+        Logger.info("Subscription status cached: isPro=\(isPro), tier=\(tier.rawValue)", category: "FirebaseService")
+    }
+    
+    /// 从本地缓存读取订阅状态
+    private func loadCachedSubscriptionStatus(uid: String) -> (isPro: Bool, tier: User.SubscriptionTier)? {
+        let key = "\(subscriptionStatusKey)\(uid)"
+        guard let data = userDefaults.dictionary(forKey: key),
+              let isPro = data["isPro"] as? Bool,
+              let tierString = data["subscriptionTier"] as? String,
+              let tier = User.SubscriptionTier(rawValue: tierString),
+              let cachedAt = data["cachedAt"] as? TimeInterval else {
+            return nil
+        }
+        
+        // 检查缓存是否过期（24小时）
+        let cacheAge = Date().timeIntervalSince1970 - cachedAt
+        if cacheAge > cacheExpirationHours {
+            Logger.debug("Cached subscription status expired (age: \(Int(cacheAge/3600))h), ignoring", category: "FirebaseService")
+            return nil
+        }
+        
+        return (isPro, tier)
+    }
+    
+    /// 清除指定用户的订阅状态缓存
+    private func clearCachedSubscriptionStatus(uid: String) {
+        let key = "\(subscriptionStatusKey)\(uid)"
+        userDefaults.removeObject(forKey: key)
+        Logger.debug("Cleared cached subscription status for user: \(uid)", category: "FirebaseService")
+    }
+    
+    /// 更新当前用户的订阅状态（内部方法，供 RevenueCatService 调用）
+    func updateUserSubscriptionStatus(isPro: Bool, subscriptionTier: User.SubscriptionTier) {
+        if var user = currentUser {
+            user.isPro = isPro
+            user.subscriptionTier = subscriptionTier
+            currentUser = user
+            Logger.info("User subscription status updated: isPro=\(isPro), tier=\(subscriptionTier.rawValue)", category: "FirebaseService")
+        }
+    }
+    
     // MARK: - User Data Management
     
     /// 創建本地 fallback 用戶（用於 Firestore 失敗時）
@@ -310,13 +367,36 @@ final class FirebaseService {
     }
     
     private func loadUserData(uid: String) async {
+        // ✅ 先读取本地缓存的订阅状态，立即更新 UI（乐观更新）
+        if let cached = loadCachedSubscriptionStatus(uid: uid) {
+            if var user = currentUser {
+                // 如果已有用户数据，立即更新订阅状态
+                user.isPro = cached.isPro
+                user.subscriptionTier = cached.tier
+                currentUser = user
+                Logger.info("Using cached subscription status: isPro=\(cached.isPro), tier=\(cached.tier.rawValue)", category: "FirebaseService")
+            } else {
+                // 如果还没有用户数据，创建带缓存订阅状态的用户
+                var user = makeLocalUser(uid: uid)
+                user.isPro = cached.isPro
+                user.subscriptionTier = cached.tier
+                currentUser = user
+                Logger.info("Created user with cached subscription status: isPro=\(cached.isPro), tier=\(cached.tier.rawValue)", category: "FirebaseService")
+            }
+        }
+        
+        // 然后从 Firestore 读取完整数据（后台同步）
         do {
             let document = try await db.collection("users").document(uid).getDocument()
             
             if document.exists {
                 if let userData = try? document.data(as: User.self) {
                     currentUser = userData
-                    Logger.info("User data loaded from Firestore", category: "FirebaseService")
+                    
+                    // ✅ 更新本地缓存
+                    cacheSubscriptionStatus(uid: uid, isPro: userData.isPro, tier: userData.subscriptionTier)
+                    
+                    Logger.info("User data loaded from Firestore and cache updated", category: "FirebaseService")
                     return
                 }
             }
@@ -328,9 +408,12 @@ final class FirebaseService {
         } catch {
             Logger.error(error, category: "FirebaseService")
             // 🔥 關鍵：即使 Firestore 失敗，也設置本地用戶（解鎖 UI）
-            let fallbackUser = makeLocalUser(uid: uid)
-            currentUser = fallbackUser
-            Logger.warning("Using fallback user (Firestore unavailable)", category: "FirebaseService")
+            // 如果已经有缓存的订阅状态，使用它；否则创建 fallback user
+            if currentUser == nil {
+                let fallbackUser = makeLocalUser(uid: uid)
+                currentUser = fallbackUser
+                Logger.warning("Using fallback user (Firestore unavailable)", category: "FirebaseService")
+            }
             
             // 後台嘗試創建文檔（不阻塞 UI）
             Task.detached { [weak self] in
@@ -453,6 +536,11 @@ final class FirebaseService {
     // MARK: - Sign Out
     
     func signOut() throws {
+        // ✅ 清除当前用户的缓存（登出时清除）
+        if let uid = currentUID {
+            clearCachedSubscriptionStatus(uid: uid)
+        }
+        
         try Auth.auth().signOut()
         syncAuthState()
     }

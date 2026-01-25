@@ -72,7 +72,7 @@ final class RevenueCatService {
     
     /// ✅ 新增：从 RevenueCat 获取订阅状态并同步到 Firestore
     func syncSubscriptionStatusToFirestore(customerInfo: CustomerInfo? = nil) async {
-        guard Auth.auth().currentUser != nil else {
+        guard let uid = Auth.auth().currentUser?.uid else {
             Logger.warning("User not authenticated, skipping subscription sync", category: "RevenueCatService")
             return
         }
@@ -89,50 +89,67 @@ final class RevenueCatService {
             // 检查是否有活跃的订阅
             let activeEntitlement = info.entitlements.active.first
             let isPro = activeEntitlement != nil
-            let subscriptionTier: String
+            let subscriptionTierString: String
             
             if let entitlement = activeEntitlement {
                 // 从 productIdentifier 解析订阅周期
                 let productId = entitlement.value.productIdentifier.lowercased()
                 if productId.contains("yearly") {
-                    subscriptionTier = "yearly"
+                    subscriptionTierString = "yearly"
                 } else if productId.contains("monthly") {
-                    subscriptionTier = "monthly"
+                    subscriptionTierString = "monthly"
                 } else if productId.contains("weekly") {
-                    subscriptionTier = "weekly"
+                    subscriptionTierString = "weekly"
                 } else {
-                    subscriptionTier = "none"
+                    subscriptionTierString = "none"
                 }
             } else {
-                subscriptionTier = "none"
+                subscriptionTierString = "none"
             }
             
-            // 调用 Cloud Function 同步到 Firestore
+            guard let subscriptionTier = User.SubscriptionTier(rawValue: subscriptionTierString) else {
+                Logger.warning("Invalid subscription tier: \(subscriptionTierString)", category: "RevenueCatService")
+                return
+            }
+            
+            // ✅ 立即更新本地 currentUser 和缓存（乐观更新，UI 立即响应）
+            if FirebaseService.shared.currentUser != nil {
+                FirebaseService.shared.updateUserSubscriptionStatus(isPro: isPro, subscriptionTier: subscriptionTier)
+                Logger.info("Local user subscription status updated immediately: isPro=\(isPro), tier=\(subscriptionTierString)", category: "RevenueCatService")
+            }
+            
+            // ✅ 立即更新本地缓存
+            FirebaseService.shared.cacheSubscriptionStatus(uid: uid, isPro: isPro, tier: subscriptionTier)
+            
+            // 调用 Cloud Function 同步到 Firestore（后台异步，不阻塞 UI）
             let functions = Functions.functions()
             let syncFunction = functions.httpsCallable("syncSubscriptionStatus")
             
             let result = try await syncFunction.call([
                 "subscriptionData": [
                     "isPro": isPro,
-                    "subscriptionTier": subscriptionTier
+                    "subscriptionTier": subscriptionTierString
                 ]
             ])
             
             if let data = result.data as? [String: Any],
                let success = data["success"] as? Bool,
                success {
-                Logger.info("Subscription status synced to Firestore: isPro=\(isPro), tier=\(subscriptionTier)", category: "RevenueCatService")
+                Logger.info("Subscription status synced to Firestore: isPro=\(isPro), tier=\(subscriptionTierString)", category: "RevenueCatService")
                 
-                // ✅ 立即刷新用户数据，让 UI 实时更新
-                await FirebaseService.shared.refreshUserData()
-                Logger.info("User data refreshed after subscription sync", category: "RevenueCatService")
+                // ✅ 后台刷新用户数据（确保与 Firestore 同步，但不阻塞 UI）
+                Task.detached {
+                    await FirebaseService.shared.refreshUserData()
+                    Logger.info("User data refreshed after subscription sync", category: "RevenueCatService")
+                }
             } else {
-                Logger.warning("Subscription sync returned unexpected result: \(result.data ?? "nil")", category: "RevenueCatService")
+                Logger.warning("Subscription sync returned unexpected result: \(String(describing: result.data))", category: "RevenueCatService")
             }
             
         } catch {
             Logger.warning("Failed to sync subscription status to Firestore: \(error.localizedDescription)", category: "RevenueCatService")
             // 不抛出错误，避免影响主流程
+            // 注意：即使网络请求失败，本地状态和缓存已经更新，用户体验不受影响
         }
     }
     

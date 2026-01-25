@@ -41,6 +41,7 @@ final class AudioPlayerService {
     private var timeObserver: Any?
     private var statusObserver: NSKeyValueObservation?
     private var loadedTimeRangesObserver: NSKeyValueObservation?
+    private var playbackFinishedObserver: NSObjectProtocol?  // ✅ 保存 NotificationCenter 观察者
     private let audioSession = AVAudioSession.sharedInstance()
     private let libraryService = LibraryService.shared
     private let storage = Storage.storage()
@@ -211,13 +212,17 @@ final class AudioPlayerService {
                     throw error
                 }
                 return
+            } else {
+                // 下载成功但文件不存在（异常情况）
+                Logger.warning("Download reported success but file not found, falling back to streaming", category: "AudioPlayerService")
             }
         } catch {
             Logger.warning("Download failed, falling back to streaming: \(error.localizedDescription)", category: "AudioPlayerService")
             if let nsError = error as NSError? {
                 Logger.debug("Domain: \(nsError.domain), Code: \(nsError.code)", category: "AudioPlayerService")
             }
-            // 下载失败，继续使用流式播放
+            // ✅ 下载失败，继续使用流式播放（不抛出错误，让流式播放尝试）
+            // 如果流式播放也失败，会抛出错误
         }
         
         // 4. 如果下载失败或超时，使用流式播放
@@ -374,6 +379,9 @@ final class AudioPlayerService {
     
     /// 设置 PlayerItem 的观察者
     private func setupPlayerItem(_ item: AVPlayerItem, songId: String) {
+        // ✅ 先清理之前的观察者（防止累积）
+        cleanupObservers()
+        
         self.playerItem = item
         
         // 观察播放状态
@@ -390,8 +398,8 @@ final class AudioPlayerService {
             }
         }
         
-        // 监听播放完成通知
-        NotificationCenter.default.addObserver(
+        // 监听播放完成通知（保存观察者对象以便后续移除）
+        playbackFinishedObserver = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime,
             object: item,
             queue: .main
@@ -400,6 +408,24 @@ final class AudioPlayerService {
                 self?.handlePlaybackFinished()
             }
         }
+    }
+    
+    /// 清理所有观察者（内部方法）
+    private func cleanupObservers() {
+        // 清理 KVO 观察者
+        statusObserver?.invalidate()
+        statusObserver = nil
+        loadedTimeRangesObserver?.invalidate()
+        loadedTimeRangesObserver = nil
+        
+        // 清理 NotificationCenter 观察者
+        if let observer = playbackFinishedObserver {
+            NotificationCenter.default.removeObserver(observer)
+            playbackFinishedObserver = nil
+        }
+        
+        // 清理时间观察者
+        stopProgressTimer()
     }
     
     /// 等待 PlayerItem 准备就绪
@@ -508,16 +534,8 @@ final class AudioPlayerService {
     
     /// 停止播放
     func stop() {
-        // 移除观察者
-        statusObserver?.invalidate()
-        statusObserver = nil
-        loadedTimeRangesObserver?.invalidate()
-        loadedTimeRangesObserver = nil
-        
-        // 移除通知观察者
-        if let item = playerItem {
-            NotificationCenter.default.removeObserver(self, name: .AVPlayerItemDidPlayToEndTime, object: item)
-        }
+        // ✅ 使用统一的清理方法
+        cleanupObservers()
         
         // 停止播放器
         avPlayer?.pause()
@@ -532,7 +550,6 @@ final class AudioPlayerService {
         duration = 0.0
         bufferingProgress = 0.0
         isBuffering = false
-        stopProgressTimer()
         
         // 释放 Audio Session
         try? setupAudioSession(active: false)
@@ -624,6 +641,7 @@ enum AudioPlayerError: LocalizedError {
     case fileNotFound
     case playbackFailed
     case networkUnavailable  // ✅ 新增：网络不可用错误
+    case downloadFailed(String)  // ✅ 新增：下载失败错误（带详细原因）
     
     var errorDescription: String? {
         switch self {
@@ -633,6 +651,8 @@ enum AudioPlayerError: LocalizedError {
             return "Failed to play audio. Please try again."
         case .networkUnavailable:
             return "Network unavailable. Please download the song first or check your internet connection."
+        case .downloadFailed(let reason):
+            return "Failed to download song: \(reason). Please check your network connection and try again."
         }
     }
 }

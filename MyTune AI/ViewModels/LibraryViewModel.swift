@@ -139,21 +139,26 @@ class LibraryViewModel {
         } catch AudioPlayerError.fileNotFound {
             // 远程 URL 获取失败（可能是网络问题或权限问题）
             playbackErrorMessage = "I'm having trouble connecting to the stars... Could you check your internet for me?"
-            print("❌ Failed to get remote URL: \(AudioPlayerError.fileNotFound)")
+            Logger.error("Failed to get remote URL: \(AudioPlayerError.fileNotFound)", category: "LibraryViewModel")
             AnalyticsService.shared.recordError(AudioPlayerError.fileNotFound)
         } catch AudioPlayerError.playbackFailed {
             // 播放失败（可能是文件格式问题或网络问题）
             playbackErrorMessage = "I can't reach the melody right now. Let me try again in a moment."
-            print("❌ Playback error: \(AudioPlayerError.playbackFailed)")
+            Logger.error("Playback error: \(AudioPlayerError.playbackFailed)", category: "LibraryViewModel")
             AnalyticsService.shared.recordError(AudioPlayerError.playbackFailed)
         } catch AudioPlayerError.networkUnavailable {
             // 网络不可用
             playbackErrorMessage = "Network unavailable. Please download the song first or check your internet connection."
-            print("❌ Network unavailable: \(AudioPlayerError.networkUnavailable)")
+            Logger.error("Network unavailable: \(AudioPlayerError.networkUnavailable)", category: "LibraryViewModel")
             AnalyticsService.shared.recordError(AudioPlayerError.networkUnavailable)
+        } catch AudioPlayerError.downloadFailed(let reason) {
+            // ✅ 下载失败（带详细原因）
+            playbackErrorMessage = "Failed to download song: \(reason). Please check your network connection and try again."
+            Logger.error("Download failed: \(reason)", category: "LibraryViewModel")
+            AnalyticsService.shared.recordError(AudioPlayerError.downloadFailed(reason))
         } catch let err {
             playbackErrorMessage = "I can't reach the melody right now. Let me try again in a moment."
-            print("❌ Unexpected playback error: \(err)")
+            Logger.error("Unexpected playback error: \(err)", category: "LibraryViewModel")
             AnalyticsService.shared.recordError(err)
         }
     }

@@ -18,7 +18,7 @@ struct HomeView: View {
     
     // ✅ 状态驱动：判断是否显示播放结果
     private var isShowingResult: Bool {
-        viewModel.currentPlayingSong != nil || viewModel.showLyraReply
+        viewModel.currentPlayingSong != nil
     }
     
     // ✅ 时间感知问候
@@ -284,20 +284,8 @@ struct HomeView: View {
                         Spacer()
                             .frame(height: 60)
                         
-                        // Lyra 共情回复转场（在播放器之前显示）
-                        if viewModel.showLyraReply {
-                            LyraReplyView(
-                                empatheticReply: viewModel.lyraReplyText,
-                                onTransitionComplete: {
-                                    viewModel.handleLyraReplyTransitionComplete()
-                                }
-                            )
-                            .transition(.opacity.combined(with: .scale))
-                            .padding(.horizontal, 24)
-                        }
-                        
                         // 播放界面（当歌曲生成完成时显示）- 全屏覆盖
-                        if let playingSong = viewModel.currentPlayingSong, !viewModel.showLyraReply {
+                        if let playingSong = viewModel.currentPlayingSong {
                             PlayerView(
                                 song: playingSong,
                                 onClose: {

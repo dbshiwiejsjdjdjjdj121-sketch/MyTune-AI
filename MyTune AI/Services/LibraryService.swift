@@ -55,6 +55,11 @@ class LibraryService {
                 await self?.processOfflineQueue()
             }
         }
+        
+        // ✅ 启动时同步 metadata 与实际文件（清理不一致的记录）
+        Task { @MainActor in
+            await syncMetadataWithFiles()
+        }
     }
     
     // MARK: - Offline Queue Management
@@ -63,16 +68,16 @@ class LibraryService {
     private func processOfflineQueue() async {
         guard !offlineQueue.isEmpty else { return }
         
-        print("📥 [LibraryService] Processing offline queue: \(offlineQueue.count) songs")
+        Logger.info("Processing offline queue: \(offlineQueue.count) songs", category: "LibraryService")
         let queue = offlineQueue
         offlineQueue.removeAll()
         
         for song in queue {
             do {
                 try await autoDownloadSong(song)
-                print("✅ [LibraryService] Offline queue: Downloaded \(song.id)")
+                Logger.info("Offline queue: Downloaded \(song.id)", category: "LibraryService")
             } catch {
-                print("⚠️ [LibraryService] Offline queue: Failed to download \(song.id): \(error)")
+                Logger.warning("Offline queue: Failed to download \(song.id): \(error.localizedDescription)", category: "LibraryService")
                 // 如果下载失败，重新加入队列
                 offlineQueue.append(song)
             }
@@ -83,7 +88,7 @@ class LibraryService {
     private func addToOfflineQueue(_ song: Song) {
         guard !offlineQueue.contains(where: { $0.id == song.id }) else { return }
         offlineQueue.append(song)
-        print("📥 [LibraryService] Added \(song.id) to offline queue")
+        Logger.debug("Added \(song.id) to offline queue", category: "LibraryService")
     }
     
     // MARK: - 格式检测
@@ -184,6 +189,9 @@ class LibraryService {
     private func cleanupOldSongs() async {
         var metadata = getLocalSongsMetadata()
         
+        // ✅ 先按访问时间排序（最新的在前，最旧的在后）
+        metadata.sort { $0.lastAccessedAt > $1.lastAccessedAt }
+        
         // 如果歌曲数量超过限制，删除最久未使用的
         if metadata.count > maxLocalSongs {
             let songsToDelete = metadata.suffix(metadata.count - maxLocalSongs)
@@ -191,14 +199,54 @@ class LibraryService {
             for songMeta in songsToDelete {
                 if let fileURL = getLocalSongURL(songId: songMeta.songId) {
                     try? FileManager.default.removeItem(at: fileURL)
-                    print("🗑️ [LibraryService] Removed old song from local cache: \(songMeta.songId) (last accessed: \(songMeta.lastAccessedAt))")
-                    print("   ℹ️ Song record remains in cloud (Firestore + Storage)")
+                    Logger.info("Removed old song from local cache: \(songMeta.songId) (last accessed: \(songMeta.lastAccessedAt))", category: "LibraryService")
+                    Logger.debug("Song record remains in cloud (Firestore + Storage)", category: "LibraryService")
                 }
             }
             
-            // 更新元数据（移除已删除的歌曲）
-            metadata.removeLast(metadata.count - maxLocalSongs)
+            // ✅ 更新元数据（移除已删除的歌曲，保留最新的 maxLocalSongs 首）
+            metadata = Array(metadata.prefix(maxLocalSongs))
             saveLocalSongsMetadata(metadata)
+        }
+    }
+    
+    /// 同步 metadata 与实际文件（清理不一致的记录）
+    private func syncMetadataWithFiles() async {
+        var metadata = getLocalSongsMetadata()
+        var hasChanges = false
+        
+        // 检查每个 metadata 记录对应的文件是否真实存在
+        metadata = metadata.filter { songMeta in
+            let fileExists = getLocalSongURL(songId: songMeta.songId) != nil
+            if !fileExists {
+                Logger.debug("Removing metadata for non-existent file: \(songMeta.songId)", category: "LibraryService")
+                hasChanges = true
+            }
+            return fileExists
+        }
+        
+        // 如果超过限制，清理最旧的
+        if metadata.count > maxLocalSongs {
+            // 按访问时间排序（最新的在前）
+            metadata.sort { $0.lastAccessedAt > $1.lastAccessedAt }
+            let songsToDelete = metadata.suffix(metadata.count - maxLocalSongs)
+            
+            for songMeta in songsToDelete {
+                if let fileURL = getLocalSongURL(songId: songMeta.songId) {
+                    try? FileManager.default.removeItem(at: fileURL)
+                    Logger.info("Removed old song during sync: \(songMeta.songId)", category: "LibraryService")
+                }
+            }
+            
+            metadata = Array(metadata.prefix(maxLocalSongs))
+            hasChanges = true
+        }
+        
+        // 如果有变化，保存更新后的 metadata
+        if hasChanges {
+            let removedCount = getLocalSongsMetadata().count - metadata.count
+            saveLocalSongsMetadata(metadata)
+            Logger.info("Metadata synced with files, removed \(removedCount) invalid entries", category: "LibraryService")
         }
     }
     
@@ -292,7 +340,7 @@ class LibraryService {
         // 验证 HTTP 响应
         if let httpResponse = response as? HTTPURLResponse {
             guard httpResponse.statusCode == 200 else {
-                print("❌ Download failed: HTTP \(httpResponse.statusCode)")
+                Logger.error("Download failed: HTTP \(httpResponse.statusCode)", category: "LibraryService")
                 throw NSError(
                     domain: "LibraryService",
                     code: httpResponse.statusCode,
@@ -303,13 +351,12 @@ class LibraryService {
         
         // ✅ 增强：验证数据大小（30秒 MP3 通常 > 100KB）
         guard data.count > 10_000 else {
-            print("❌ Downloaded data too small (\(data.count) bytes), probably an error message")
+            Logger.error("Downloaded data too small (\(data.count) bytes), probably an error message", category: "LibraryService")
             
             // 检查是否是 JSON 错误信息
             if let jsonString = String(data: data, encoding: .utf8),
                jsonString.hasPrefix("{") || jsonString.hasPrefix("[") {
-                print("❌ Critical: Downloaded JSON error instead of audio file!")
-                print("📄 Content: \(jsonString.prefix(200))")
+                Logger.error("Critical: Downloaded JSON error instead of audio file! Content: \(jsonString.prefix(200))", category: "LibraryService")
             }
             
             throw NSError(
@@ -323,25 +370,32 @@ class LibraryService {
         let detectedExtension = detectAudioFormat(from: data)
         let headerHex = data.prefix(10).map { String(format: "%02X", $0) }.joined(separator: " ")
         
-        print("🔍 Downloaded file header: \(headerHex)")
-        print("📦 Detected audio format: \(detectedExtension)")
+        Logger.debug("Downloaded file header: \(headerHex), Detected audio format: \(detectedExtension)", category: "LibraryService")
         
         // ✅ 保存时使用检测到的格式（而不是固定 .mp3）
         let localURL = myTunesDirectory.appendingPathComponent("\(song.id).\(detectedExtension)")
         try data.write(to: localURL)
         
-        print("✅ Song \(song.id) downloaded to \(localURL.path) (\(data.count) bytes, format: \(detectedExtension))")
+        Logger.info("Song \(song.id) downloaded to \(localURL.path) (\(data.count) bytes, format: \(detectedExtension))", category: "LibraryService")
         
         // ✅ 下载完成后，更新元数据并清理旧歌曲
         var metadata = getLocalSongsMetadata()
         // 检查是否已存在（避免重复）
-        if !metadata.contains(where: { $0.songId == song.id }) {
+        if let existingIndex = metadata.firstIndex(where: { $0.songId == song.id }) {
+            // 如果已存在，更新访问时间和文件大小
+            metadata[existingIndex].lastAccessedAt = Date()
+            metadata[existingIndex].fileSize = Int64(data.count)
+        } else {
+            // 添加新歌到 metadata
             metadata.append(SongMetadata(songId: song.id, fileSize: Int64(data.count)))
-            saveLocalSongsMetadata(metadata)
-            
-            // 清理旧歌曲（只删除本地文件，不删除云端记录）
-            await cleanupOldSongs()
         }
+        
+        // 按访问时间排序（最新的在前）
+        metadata.sort { $0.lastAccessedAt > $1.lastAccessedAt }
+        saveLocalSongsMetadata(metadata)
+        
+        // 清理旧歌曲（只删除本地文件，不删除云端记录）
+        await cleanupOldSongs()
         
         // ✅ 记录下载事件
         AnalyticsService.shared.logSongDownloaded(songId: song.id, fileSize: Int64(data.count))

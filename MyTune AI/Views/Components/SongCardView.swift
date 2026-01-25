@@ -4,12 +4,14 @@ struct SongCardView: View {
     let song: Song
     let onDelete: () -> Void
     let onPlay: () -> Void
+    let onDownloadComplete: (() -> Void)?  // ✅ 下载完成回调（用于刷新 UI）
     
     @State private var audioPlayerService = AudioPlayerService.shared
     @State private var breathingOpacity: Double = 0.6
     @State private var isDraggingProgress: Bool = false  // ✅ 拖拽锁定状态
     @State private var draggedProgress: Double = 0.0  // ✅ 拖拽时的本地进度值（避免与计时器冲突）
     @State private var showMoreButton = false  // ✅ 三点按钮显示状态
+    @State private var isDownloading = false  // ✅ 下载状态
     
     private var isCurrentlyPlaying: Bool {
         audioPlayerService.isPlaying && audioPlayerService.currentSongId == song.id
@@ -42,10 +44,41 @@ struct SongCardView: View {
                             .foregroundColor(.green)
                             .font(.title3)
                     } else {
-                        // 云端文件：显示云朵图标
-                        Image(systemName: "icloud")
-                            .foregroundColor(.blue.opacity(0.7))
+                        // 云端文件：显示云朵图标（可点击下载）
+                        Button {
+                            // 触觉反馈
+                            let impact = UIImpactFeedbackGenerator(style: .light)
+                            impact.impactOccurred()
+                            
+                            // 触发下载
+                            Task {
+                                isDownloading = true
+                                defer { isDownloading = false }
+                                
+                                do {
+                                    try await LibraryService.shared.downloadSongOnDemand(song)
+                                    Logger.info("Song downloaded successfully: \(song.id)", category: "SongCardView")
+                                    // 通知父视图刷新（更新 isDownloaded 状态）
+                                    onDownloadComplete?()
+                                } catch {
+                                    Logger.error("Failed to download song: \(error.localizedDescription)", category: "SongCardView")
+                                }
+                            }
+                        } label: {
+                            Group {
+                                if isDownloading {
+                                    ProgressView()
+                                        .tint(.blue)
+                                        .scaleEffect(0.8)
+                                } else {
+                                    Image(systemName: "icloud")
+                                        .foregroundColor(.blue.opacity(0.7))
+                                }
+                            }
                             .font(.title3)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isDownloading)
                     }
                 }
             }
@@ -85,7 +118,7 @@ struct SongCardView: View {
                         }
                     }
             }
-            .disabled(!song.isDownloaded && song.status == .completed)  // pending/processing 状态也可以显示（虽然不能播放）
+            // ✅ 移除禁用：允许点击播放来触发自动下载（AudioPlayerService 会自动处理）
             .buttonStyle(.plain)
             
             // ✅ 播放进度条（仅在播放时显示，移出 Button 避免手势冲突）

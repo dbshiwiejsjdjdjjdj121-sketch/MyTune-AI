@@ -183,6 +183,12 @@ struct LibraryView: View {
                                             Task {
                                                 await viewModel.playSong(song)
                                             }
+                                        },
+                                        onDownloadComplete: {
+                                            // ✅ 下载完成后刷新歌曲列表（更新 isDownloaded 状态）
+                                            Task {
+                                                await viewModel.loadSongs()
+                                            }
                                         }
                                     )
                                 }
