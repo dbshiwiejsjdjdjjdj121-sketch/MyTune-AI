@@ -412,6 +412,9 @@ final class AudioPlayerService {
     
     /// 清理所有观察者（内部方法）
     private func cleanupObservers() {
+        // ✅ 先清理时间观察者（必须在 avPlayer 有效时）
+        stopProgressTimer()
+        
         // 清理 KVO 观察者
         statusObserver?.invalidate()
         statusObserver = nil
@@ -423,9 +426,6 @@ final class AudioPlayerService {
             NotificationCenter.default.removeObserver(observer)
             playbackFinishedObserver = nil
         }
-        
-        // 清理时间观察者
-        stopProgressTimer()
     }
     
     /// 等待 PlayerItem 准备就绪
@@ -534,6 +534,9 @@ final class AudioPlayerService {
     
     /// 停止播放
     func stop() {
+        // ✅ 先停止计时器（必须在清理 avPlayer 之前）
+        stopProgressTimer()
+        
         // ✅ 使用统一的清理方法
         cleanupObservers()
         
@@ -600,10 +603,24 @@ final class AudioPlayerService {
     }
     
     private func stopProgressTimer() {
-        if let observer = timeObserver {
-            avPlayer?.removeTimeObserver(observer)
+        // ✅ 确保 timeObserver 存在
+        guard let observer = timeObserver else { return }
+        
+        // ✅ 确保 avPlayer 有效（如果已释放，只清理引用）
+        guard let player = avPlayer else {
+            // ✅ 如果 player 已释放，只清理 observer 引用
             timeObserver = nil
+            return
         }
+        
+        // ✅ 安全地移除观察者
+        // 注意：removeTimeObserver 必须在添加观察者的同一个 player 实例上调用
+        // 如果 player 已经被替换或释放，这里可能会崩溃
+        // 所以我们先检查 player 是否有效
+        player.removeTimeObserver(observer)
+        timeObserver = nil
+        
+        Logger.debug("Time observer removed", category: "AudioPlayerService")
     }
     
     private func updateProgress(currentTime: CMTime) {

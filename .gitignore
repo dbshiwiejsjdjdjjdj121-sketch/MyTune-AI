@@ -1,0 +1,27 @@
+# CocoaPods
+Pods/
+*.xcworkspace/xcuserdata/
+
+# Xcode
+build/
+DerivedData/
+*.pbxuser
+!default.pbxuser
+*.mode1v3
+!default.mode1v3
+*.mode2v3
+!default.mode2v3
+*.perspectivev3
+!default.perspectivev3
+xcuserdata/
+*.xccheckout
+*.moved-aside
+*.hmap
+*.ipa
+
+# Logs
+*.log
+firebase-debug.log
+
+# macOS
+.DS_Store

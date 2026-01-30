@@ -16,10 +16,50 @@
 				<string>com.googleusercontent.apps.1066400668183-bjv5tcont6nobtilqneb4tqsn3gdkc5i</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>fb1167251365222765</string>
+			</array>
+			<key>CFBundleURLName</key>
+			<string>Facebook</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+		</dict>
+	</array>
+	<key>FacebookAppID</key>
+	<string>1167251365222765</string>
+	<key>FacebookClientToken</key>
+	<string>257975cf2dc79fdd753a77512a3fdfca</string>
+	<key>FacebookDisplayName</key>
+	<string>Hello Lyra</string>
+	<key>FacebookAdvertiserIDCollectionEnabled</key>
+	<true/>
+	<key>FacebookAutoLogAppEventsEnabled</key>
+	<true/>
+	<key>FacebookAdvertiserTrackingEnabled</key>
+	<true/>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>fbapi</string>
+		<string>fb-messenger-share-api</string>
 	</array>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
+	</array>
+	<key>NSUserTrackingUsageDescription</key>
+	<string>我们将使用此数据为您提供个性化广告，并优化您的用户体验。</string>
+	<key>SKAdNetworkItems</key>
+	<array>
+		<dict>
+			<key>SKAdNetworkIdentifier</key>
+			<string>v9wttpbfk9.skadnetwork</string>
+		</dict>
+		<dict>
+			<key>SKAdNetworkIdentifier</key>
+			<string>n38lu8286q.skadnetwork</string>
+		</dict>
 	</array>
 </dict>
 </plist>

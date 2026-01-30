@@ -12,6 +12,10 @@ import FirebaseFirestore
 import FirebaseAnalytics
 import FirebaseCrashlytics
 import FirebasePerformance
+import FBAudienceNetwork
+import FBSDKCoreKit
+import AppTrackingTransparency
+import AdSupport
 
 @main
 struct MyTune_AIApp: App {
@@ -37,6 +41,24 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     ) -> Bool {
         FirebaseApp.configure()
         
+        // ✅ Facebook SDK：初始化并上报应用事件到 Meta 数据集（App ID: 1167251365222765）
+        ApplicationDelegate.shared.application(application, didFinishLaunchingWithOptions: launchOptions)
+        AppEvents.shared.activateApp()
+        Logger.info("Facebook SDK initialized, app events enabled", category: "AppDelegate")
+        
+        // 延迟 2 秒再请求 ATT，确保界面完全加载后系统才会弹窗（界面未准备好时 iOS 会跳过弹窗）
+        if #available(iOS 14, *) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+                self?.requestATTAndSendTestEvent()
+            }
+        } else {
+            AppEvents.shared.logEvent(AppEvents.Name("lyra_test_event"))
+            print("Lyra SDK: Event sent (no ATT)")
+        }
+        
+        // 探测 Facebook 服务器是否可达
+        checkFacebookConnectivity()
+        
         // ✅ 启用 Firebase Analytics
         Analytics.setAnalyticsCollectionEnabled(true)
         Logger.info("Firebase Analytics enabled", category: "AppDelegate")
@@ -54,6 +76,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         _ = NetworkMonitor.shared
         Logger.info("Network Monitor started", category: "AppDelegate")
         
+        // ✅ Meta Audience Network 初始化（回调参数为 FBAdInitResults，用 isSuccess 判断）
+        FBAudienceNetworkAds.initialize(with: nil) { results in
+            if results.isSuccess {
+                Logger.info("Meta Audience Network initialized", category: "AppDelegate")
+            } else {
+                Logger.info("Meta Audience Network init failed: \(results.message)", category: "AppDelegate")
+            }
+        }
+        
         // ✅ RevenueCat SDK 配置（生产环境）
         RevenueCatService.shared.configure(apiKey: "appl_uFqbLhIyQqNyDxiMjnbcyEashHH")
         
@@ -69,5 +100,56 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         }
         
         return true
+    }
+    
+    @available(iOS 14, *)
+    private func requestATTAndSendTestEvent() {
+        ATTrackingManager.requestTrackingAuthorization { status in
+            DispatchQueue.main.async {
+                if status == .authorized {
+                    Settings.shared.isAdvertiserTrackingEnabled = true
+                    Settings.shared.isAdvertiserIDCollectionEnabled = true
+                    AppEvents.shared.logEvent(AppEvents.Name("activated_app"))
+                    print("Lyra SDK: Confirmed - IDFA tracking enabled and event sent")
+                    Logger.info("Lyra SDK: Confirmed - IDFA tracking enabled and event sent", category: "AppDelegate")
+                } else {
+                    Settings.shared.isAdvertiserTrackingEnabled = false
+                }
+            }
+        }
+    }
+    
+    private func checkFacebookConnectivity() {
+        guard let url = URL(string: "https://graph.facebook.com") else { return }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        URLSession.shared.dataTask(with: request) { _, response, error in
+            if let error = error {
+                print("Facebook Server Reachable: NO, error: \(error.localizedDescription)")
+                Logger.info("Facebook Server Reachable: NO, error: \(error.localizedDescription)", category: "AppDelegate")
+                return
+            }
+            if let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) {
+                print("Facebook Server Reachable: YES")
+                Logger.info("Facebook Server Reachable: YES", category: "AppDelegate")
+            } else {
+                let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+                print("Facebook Server Reachable: NO, error: HTTP \(status)")
+                Logger.info("Facebook Server Reachable: NO, error: HTTP \(status)", category: "AppDelegate")
+            }
+        }.resume()
+    }
+    
+    func application(
+        _ app: UIApplication,
+        open url: URL,
+        options: [UIApplication.OpenURLOptionsKey: Any] = [:]
+    ) -> Bool {
+        ApplicationDelegate.shared.application(
+            app,
+            open: url,
+            sourceApplication: options[.sourceApplication] as? String,
+            annotation: options[.annotation]
+        )
     }
 }

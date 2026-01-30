@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		213A87F3EB29470C4DC2E2E4 /* Pods_MyTune_AI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = EFEC8AC8DA332DD6B6886415 /* Pods_MyTune_AI.framework */; };
 		6200C3AC2F21548D000E5533 /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = 6200C3AB2F21548D000E5533 /* FirebaseMessaging */; };
 		6273D4A52F1D5CD70023D79E /* RevenueCat in Frameworks */ = {isa = PBXBuildFile; productRef = 6273D4A42F1D5CD70023D79E /* RevenueCat */; };
 		62E51EF72F18198E005525A1 /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = 62E51EF62F18198E005525A1 /* FirebaseAuth */; };
@@ -21,12 +22,17 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		20BA2ABEC1D0B1D16C76D5CB /* Pods-MyTune AI.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-MyTune AI.release.xcconfig"; path = "Target Support Files/Pods-MyTune AI/Pods-MyTune AI.release.xcconfig"; sourceTree = "<group>"; };
 		62E51ED12F18131D005525A1 /* MyTune AI.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "MyTune AI.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		924E3D34E6645E8714FE5546 /* Pods-MyTune AI.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-MyTune AI.debug.xcconfig"; path = "Target Support Files/Pods-MyTune AI/Pods-MyTune AI.debug.xcconfig"; sourceTree = "<group>"; };
+		EFEC8AC8DA332DD6B6886415 /* Pods_MyTune_AI.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_MyTune_AI.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		62E51ED32F18131D005525A1 /* MyTune AI */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+			);
 			path = "MyTune AI";
 			sourceTree = "<group>";
 		};
@@ -48,17 +54,38 @@
 				62F1A0012F22000000000001 /* FirebaseAnalytics in Frameworks */,
 				62F1A0032F22000000000002 /* FirebaseCrashlytics in Frameworks */,
 				62F1A0052F22000000000003 /* FirebasePerformance in Frameworks */,
+				213A87F3EB29470C4DC2E2E4 /* Pods_MyTune_AI.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		449B7F3B4985B47FB71519E0 /* Pods */ = {
+			isa = PBXGroup;
+			children = (
+				924E3D34E6645E8714FE5546 /* Pods-MyTune AI.debug.xcconfig */,
+				20BA2ABEC1D0B1D16C76D5CB /* Pods-MyTune AI.release.xcconfig */,
+			);
+			name = Pods;
+			path = Pods;
+			sourceTree = "<group>";
+		};
+		5A51AA8B3E9C74041A2FC87A /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				EFEC8AC8DA332DD6B6886415 /* Pods_MyTune_AI.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
 		62E51EC82F18131D005525A1 = {
 			isa = PBXGroup;
 			children = (
 				62E51ED32F18131D005525A1 /* MyTune AI */,
 				62E51ED22F18131D005525A1 /* Products */,
+				449B7F3B4985B47FB71519E0 /* Pods */,
+				5A51AA8B3E9C74041A2FC87A /* Frameworks */,
 			);
 			sourceTree = "<group>";
 		};
@@ -77,9 +104,13 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 62E51EDC2F18131E005525A1 /* Build configuration list for PBXNativeTarget "MyTune AI" */;
 			buildPhases = (
+				10B39500F19188C6EAF3132D /* [CP] Check Pods Manifest.lock */,
 				62E51ECD2F18131D005525A1 /* Sources */,
 				62E51ECE2F18131D005525A1 /* Frameworks */,
+				62F1A0062F22000000000004 /* Copy Firebase dSYMs */,
 				62E51ECF2F18131D005525A1 /* Resources */,
+				8521013161728465512B00FA /* [CP] Copy Pods Resources */,
+				92CCF6EDF5FCDB54D8130E69 /* [CP] Embed Pods Frameworks */,
 			);
 			buildRules = (
 			);
@@ -155,6 +186,84 @@
 		};
 /* End PBXResourcesBuildPhase section */
 
+/* Begin PBXShellScriptBuildPhase section */
+		10B39500F19188C6EAF3132D /* [CP] Check Pods Manifest.lock */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"${PODS_PODFILE_DIR_PATH}/Podfile.lock",
+				"${PODS_ROOT}/Manifest.lock",
+			);
+			name = "[CP] Check Pods Manifest.lock";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(DERIVED_FILE_DIR)/Pods-MyTune AI-checkManifestLockResult.txt",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "diff \"${PODS_PODFILE_DIR_PATH}/Podfile.lock\" \"${PODS_ROOT}/Manifest.lock\" > /dev/null\nif [ $? != 0 ] ; then\n    # print error to STDERR\n    echo \"error: The sandbox is not in sync with the Podfile.lock. Run 'pod install' or update your CocoaPods installation.\" >&2\n    exit 1\nfi\n# This output is used by Xcode 'outputs' to avoid re-running this script phase.\necho \"SUCCESS\" > \"${SCRIPT_OUTPUT_FILE_0}\"\n";
+			showEnvVarsInLog = 0;
+		};
+		62F1A0062F22000000000004 /* Copy Firebase dSYMs */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Copy Firebase dSYMs";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 1;
+			shellPath = /bin/sh;
+			shellScript = "# Copy Firebase dSYMs for Crashlytics\n# This script copies dSYM files from Swift Package Manager dependencies\n\nif [ \"${CONFIGURATION}\" != \"Release\" ]; then\n    exit 0\nfi\n\n# Ensure dSYM folder exists\nif [ -z \"${DWARF_DSYM_FOLDER_PATH}\" ]; then\n    echo \"Warning: DWARF_DSYM_FOLDER_PATH is not set\"\n    exit 0\nfi\n\nmkdir -p \"${DWARF_DSYM_FOLDER_PATH}\"\n\n# Get the derived data path\nDERIVED_DATA=\"${BUILD_DIR%/Build/*}\"\n\n# Method 1: Copy from Build/Products (where SPM frameworks are built)\nif [ -d \"${DERIVED_DATA}/Build/Products\" ]; then\n    find \"${DERIVED_DATA}/Build/Products\" -name \"*.dSYM\" -type d -exec cp -R {} \"${DWARF_DSYM_FOLDER_PATH}/\" \\; 2>/dev/null || true\nfi\n\n# Method 2: Copy from Build/Intermediates (intermediate build products)\nif [ -d \"${DERIVED_DATA}/Build/Intermediates.noindex\" ]; then\n    find \"${DERIVED_DATA}/Build/Intermediates.noindex\" -name \"*.dSYM\" -type d -exec cp -R {} \"${DWARF_DSYM_FOLDER_PATH}/\" \\; 2>/dev/null || true\nfi\n\n# Method 3: Copy from SourcePackages/build (SPM build artifacts)\nif [ -d \"${DERIVED_DATA}/SourcePackages/build\" ]; then\n    find \"${DERIVED_DATA}/SourcePackages/build\" -name \"*.dSYM\" -type d -exec cp -R {} \"${DWARF_DSYM_FOLDER_PATH}/\" \\; 2>/dev/null || true\nfi\n\n# Method 4: Use dsymutil to generate dSYM for frameworks if they don't exist\nFRAMEWORKS_DIR=\"${BUILT_PRODUCTS_DIR}\"\nif [ -d \"${FRAMEWORKS_DIR}\" ]; then\n    find \"${FRAMEWORKS_DIR}\" -name \"*.framework\" -type d | while read framework; do\n        FRAMEWORK_NAME=$(basename \"$framework\" .framework)\n        DSYM_NAME=\"${FRAMEWORK_NAME}.framework.dSYM\"\n        DSYM_PATH=\"${DWARF_DSYM_FOLDER_PATH}/${DSYM_NAME}\"\n        \n        # If dSYM doesn't exist, try to generate it\n        if [ ! -d \"$DSYM_PATH\" ]; then\n            BINARY_PATH=\"$framework/$FRAMEWORK_NAME\"\n            if [ -f \"$BINARY_PATH\" ]; then\n                dsymutil \"$BINARY_PATH\" -o \"$DSYM_PATH\" 2>/dev/null || true\n            fi\n        fi\n    done\nfi\n\necho \"Firebase dSYM copy script completed\"\n";
+		};
+		8521013161728465512B00FA /* [CP] Copy Pods Resources */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+				"${PODS_ROOT}/Target Support Files/Pods-MyTune AI/Pods-MyTune AI-resources-${CONFIGURATION}-input-files.xcfilelist",
+			);
+			name = "[CP] Copy Pods Resources";
+			outputFileListPaths = (
+				"${PODS_ROOT}/Target Support Files/Pods-MyTune AI/Pods-MyTune AI-resources-${CONFIGURATION}-output-files.xcfilelist",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"${PODS_ROOT}/Target Support Files/Pods-MyTune AI/Pods-MyTune AI-resources.sh\"\n";
+			showEnvVarsInLog = 0;
+		};
+		92CCF6EDF5FCDB54D8130E69 /* [CP] Embed Pods Frameworks */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+				"${PODS_ROOT}/Target Support Files/Pods-MyTune AI/Pods-MyTune AI-frameworks-${CONFIGURATION}-input-files.xcfilelist",
+			);
+			name = "[CP] Embed Pods Frameworks";
+			outputFileListPaths = (
+				"${PODS_ROOT}/Target Support Files/Pods-MyTune AI/Pods-MyTune AI-frameworks-${CONFIGURATION}-output-files.xcfilelist",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"${PODS_ROOT}/Target Support Files/Pods-MyTune AI/Pods-MyTune AI-frameworks.sh\"\n";
+			showEnvVarsInLog = 0;
+		};
+/* End PBXShellScriptBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
 		62E51ECD2F18131D005525A1 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
@@ -204,7 +313,7 @@
 				DEVELOPMENT_TEAM = G24AU2TDB4;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
-				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				GCC_DYNAMIC_NO_PIC = NO;
 				GCC_NO_COMMON_BLOCKS = YES;
@@ -268,7 +377,7 @@
 				DEVELOPMENT_TEAM = G24AU2TDB4;
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
-				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				GCC_NO_COMMON_BLOCKS = YES;
 				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
@@ -282,6 +391,8 @@
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				SDKROOT = iphoneos;
+				STRIP_INSTALLED_PRODUCT = NO;
+				STRIP_STYLE = "non-global";
 				SWIFT_COMPILATION_MODE = wholemodule;
 				VALIDATE_PRODUCT = YES;
 			};
@@ -289,12 +400,13 @@
 		};
 		62E51EDD2F18131E005525A1 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 924E3D34E6645E8714FE5546 /* Pods-MyTune AI.debug.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = "MyTune AI/MyTune AI.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = G24AU2TDB4;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -309,7 +421,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.1;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.ben.MyTune-AI";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -324,12 +436,13 @@
 		};
 		62E51EDE2F18131E005525A1 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 20BA2ABEC1D0B1D16C76D5CB /* Pods-MyTune AI.release.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = "MyTune AI/MyTune AI.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = G24AU2TDB4;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -344,7 +457,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.1;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.ben.MyTune-AI";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;

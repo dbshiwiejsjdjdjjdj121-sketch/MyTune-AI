@@ -17,6 +17,10 @@ final class RevenueCatDelegate: NSObject, PurchasesDelegate {
     }
 }
 
+/// RevenueCat Entitlement 标识符，须与 RevenueCat Dashboard 中创建的 Pro 订阅 Entitlement ID 一致。
+/// 若尚未配置，请在 RevenueCat 后台创建名为 "pro" 的 Entitlement，并将 weekly/monthly/yearly 产品挂载到该 Entitlement。
+private let PREMIUM_ENTITLEMENT_ID = "pro"
+
 @MainActor
 @Observable
 final class RevenueCatService {
@@ -86,24 +90,17 @@ final class RevenueCatService {
                 info = try await Purchases.shared.customerInfo()
             }
             
-            // 检查是否有活跃的订阅
-            let activeEntitlement = info.entitlements.active.first
-            let isPro = activeEntitlement != nil
+            // 优先使用固定的 Pro Entitlement ID；若无则回退到 active.first（兼容旧配置）
+            let activeEntitlement = info.entitlements.active[PREMIUM_ENTITLEMENT_ID] ?? info.entitlements.active.first?.value
+            let isPro: Bool
             let subscriptionTierString: String
-            
+
             if let entitlement = activeEntitlement {
-                // 从 productIdentifier 解析订阅周期
-                let productId = entitlement.value.productIdentifier.lowercased()
-                if productId.contains("yearly") {
-                    subscriptionTierString = "yearly"
-                } else if productId.contains("monthly") {
-                    subscriptionTierString = "monthly"
-                } else if productId.contains("weekly") {
-                    subscriptionTierString = "weekly"
-                } else {
-                    subscriptionTierString = "none"
-                }
+                isPro = true
+                let productId = entitlement.productIdentifier.lowercased()
+                subscriptionTierString = Self.tierFromProductId(productId)
             } else {
+                isPro = false
                 subscriptionTierString = "none"
             }
             
@@ -219,6 +216,15 @@ final class RevenueCatService {
             Logger.error("Failed to restore purchases: \(error.localizedDescription)", category: "RevenueCatService")
             throw RevenueCatError.restoreFailed(error.localizedDescription)
         }
+    }
+
+    /// 从 productIdentifier 解析 tier；支持 yearly、annual、monthly、weekly。
+    private static func tierFromProductId(_ productId: String) -> String {
+        let lower = productId.lowercased()
+        if lower.contains("yearly") || lower.contains("annual") { return "yearly" }
+        if lower.contains("monthly") { return "monthly" }
+        if lower.contains("weekly") { return "weekly" }
+        return "none"
     }
 }
 

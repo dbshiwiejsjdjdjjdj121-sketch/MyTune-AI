@@ -328,7 +328,7 @@ export const deleteUserAccount = functions.https.onCall(async (data, context) =>
 
 /**
  * Cloud Function to delete a single song
- * 三位一体删除：Firestore + Storage + 客户端本地文件
+ * 三位一体删除：Firestore + Storage（原始录音 + 生成文件）+ 客户端本地文件
  */
 export const deleteSong = functions.https.onCall(async (data, context) => {
   // Verify authentication
@@ -366,13 +366,41 @@ export const deleteSong = functions.https.onCall(async (data, context) => {
       );
     }
 
-    // 2. Delete generated audio file from Storage
+    // 2. Delete original audio file from Storage (uploads/) if exists
+    if (songData?.originalAudioUrl) {
+      try {
+        const originalUrl = songData.originalAudioUrl;
+        let filePath: string;
+
+        const pathMatch = originalUrl.match(/\/o\/(.+)\?/);
+        if (pathMatch) {
+          filePath = decodeURIComponent(pathMatch[1]);
+        } else if (originalUrl.startsWith("uploads/")) {
+          filePath = originalUrl;
+        } else {
+          filePath = "";
+        }
+
+        if (filePath) {
+          const audioRef = bucket.file(filePath);
+          await audioRef.delete().catch((error: any) => {
+            console.error(`Error deleting original audio file ${filePath}:`, error);
+          });
+          console.log(`✅ Deleted Storage original: ${filePath}`);
+        }
+      } catch (error: any) {
+        console.error(`Error processing original audio URL:`, error);
+        // 继续执行，不因为删除失败而中断
+      }
+    }
+
+    // 3. Delete generated audio file from Storage (generated/)
     if (songData?.generatedAudioUrl) {
       try {
         // generatedAudioUrl 存的是 filePath（如 generated/{uid}/{songId}.mp3）
         const filePath = songData.generatedAudioUrl;
         const file = bucket.file(filePath);
-        
+
         await file.delete();
         console.log(`✅ Deleted Storage file: ${filePath}`);
       } catch (error: any) {
@@ -381,7 +409,7 @@ export const deleteSong = functions.https.onCall(async (data, context) => {
       }
     }
 
-    // 3. Delete Firestore document
+    // 4. Delete Firestore document
     await songRef.delete();
     console.log(`✅ Deleted Firestore document: songs/${songId}`);
 
@@ -1208,7 +1236,7 @@ Please analyze this user's audio confession (maximum 60 seconds) and complete th
    - If no name is found, set to null.
 
 3. **Intent Recognition:** Determine if this is **Personal** or a **Gift**.
-   - **Personal:** Lyra responds TO the user. Lyrics should be conversational and comforting, using first person from Lyra's perspective ("I'm here for you", "I'll sing this song for you").
+   - **Personal:** Lyra responds TO the user. Lyrics should be conversational, using first person from Lyra's perspective. Match the tone to the user's emotion naturally - whether it's celebration, reflection, or any other feeling.
    - **Gift:** User sends a song TO someone else. Lyrics should mimic the user's voice writing to their loved ones, using second person addressing the recipient ("This song is for you", "For you, [name]").
 
 4. **Sentiment & Style Analysis:** Identify the user's primary emotion. Independently generate a creative song style that matches this specific mood.
@@ -1751,20 +1779,18 @@ export const handleRevenueCatWebhook = functions
       return;
     }
 
-    // ✅ 2. 验证 Authorization Header
-    const authHeader = req.headers.authorization;
+    // ✅ 2. 验证 Authorization：必须配置 REVENUECAT_WEBHOOK_AUTH，未配置则拒绝避免伪造请求
     const expectedAuth = process.env.REVENUECAT_WEBHOOK_AUTH?.trim();
-
-    if (expectedAuth) {
-      // 如果设置了授权 token，必须验证
-      if (!authHeader || authHeader !== expectedAuth) {
-        console.warn("⚠️ Unauthorized webhook request - Invalid Authorization header");
-        res.status(401).send("Unauthorized");
-        return;
-      }
-    } else {
-      // 如果没有设置授权 token，记录警告（生产环境应该设置）
-      console.warn("⚠️ RevenueCat webhook auth token not configured - webhook is unsecured");
+    if (!expectedAuth) {
+      console.warn("⚠️ REVENUECAT_WEBHOOK_AUTH not configured - rejecting webhook");
+      res.status(401).send("Unauthorized: REVENUECAT_WEBHOOK_AUTH not configured");
+      return;
+    }
+    const authHeader = req.headers.authorization;
+    if (!authHeader || authHeader !== expectedAuth) {
+      console.warn("⚠️ Unauthorized webhook request - Invalid Authorization header");
+      res.status(401).send("Unauthorized");
+      return;
     }
 
     const event = req.body;
@@ -1824,13 +1850,14 @@ async function handleInitialPurchase(
   const productId = event.product_id;
   const tier = getTierFromProductId(productId);
 
-  // 清理脏占位（订阅时清理每日配额占位，dailyQuotaUsed 会在每日自动重置）
+  // 清理脏占位与取消态：订阅时清理每日配额占位，并删除 willCancelAtPeriodEnd / subscriptionExpiresAt，避免「曾取消再新购」后被 subscriptionExpirationCheck 误判
   await userRef.update({
     isPro: true,
     subscriptionTier: tier,
-    dailyQuotaReserved: 0,  // 清理占位
+    dailyQuotaReserved: 0,
+    willCancelAtPeriodEnd: admin.firestore.FieldValue.delete(),
+    subscriptionExpiresAt: admin.firestore.FieldValue.delete(),
   });
-  
   console.log(`Initial purchase: User subscribed to ${tier}, dailyQuotaReserved cleared`);
 }
 
@@ -1838,32 +1865,44 @@ async function handleRenewal(
   userRef: admin.firestore.DocumentReference,
   event: any
 ) {
-  // 清理脏占位（续订时清理每日配额占位，dailyQuotaUsed 会在每日自动重置）
   await userRef.update({
-    dailyQuotaReserved: 0,  // 清理占位
+    dailyQuotaReserved: 0,
+    willCancelAtPeriodEnd: admin.firestore.FieldValue.delete(),
+    subscriptionExpiresAt: admin.firestore.FieldValue.delete(),
   });
-  
-  console.log(`Renewal: Daily quota reserved cleared`);
+  console.log(`Renewal: dailyQuotaReserved cleared, willCancelAtPeriodEnd/subscriptionExpiresAt reset`);
 }
 
 async function handleCancellation(
   userRef: admin.firestore.DocumentReference,
   event: any
 ) {
-  // 不立即撤销，让用户用到周期结束
+  // 不立即撤销 isPro，用户可用到本期结束；记录到期日与 willCancelAtPeriodEnd，由定时任务到期后置 isPro=false
+  const expirationTs = getExpirationTimestampFromEvent(event);
+  const updateData: Record<string, unknown> = {
+    willCancelAtPeriodEnd: true,
+    dailyQuotaReserved: 0,
+  };
+  if (expirationTs) {
+    updateData.subscriptionExpiresAt = expirationTs;
+  } else {
+    console.warn("handleCancellation: no expiration in event, will rely on client sync to clear isPro after period end");
+  }
+  await userRef.update(updateData);
+  console.log(`Cancellation: willCancelAtPeriodEnd=true, subscriptionExpiresAt=${expirationTs?.toDate?.()?.toISOString() ?? "missing"}`);
 }
 
 async function handleUncancellation(
   userRef: admin.firestore.DocumentReference,
   event: any
 ) {
-  // 清理脏占位（恢复订阅时也应该清理）
   await userRef.update({
     isPro: true,
-    dailyQuotaReserved: 0,  // 清理占位
+    dailyQuotaReserved: 0,
+    willCancelAtPeriodEnd: admin.firestore.FieldValue.delete(),
+    subscriptionExpiresAt: admin.firestore.FieldValue.delete(),
   });
-  
-  console.log(`Uncancellation: Subscription restored, dailyQuotaReserved cleared`);
+  console.log(`Uncancellation: Subscription restored, dailyQuotaReserved cleared, willCancelAtPeriodEnd/subscriptionExpiresAt reset`);
 }
 
 async function handleUpgrade(
@@ -1872,14 +1911,12 @@ async function handleUpgrade(
 ) {
   const productId = event.product_id;
   const newTier = getTierFromProductId(productId);
-
-  // 清理脏占位（升级时也应该清理）
   await userRef.update({
     subscriptionTier: newTier,
-    dailyQuotaReserved: 0,  // 清理占位
-    // dailyQuotaUsed 保持不变（会在每日自动重置）
+    dailyQuotaReserved: 0,
+    willCancelAtPeriodEnd: admin.firestore.FieldValue.delete(),
+    subscriptionExpiresAt: admin.firestore.FieldValue.delete(),
   });
-  
   console.log(`Upgrade: User upgraded to ${newTier}, dailyQuotaReserved cleared`);
 }
 
@@ -1889,29 +1926,54 @@ async function handleDowngrade(
 ) {
   const productId = event.product_id;
   const newTier = getTierFromProductId(productId);
-
-  // 清理脏占位（降级时也应该清理）
   await userRef.update({
     subscriptionTier: newTier,
-    dailyQuotaReserved: 0,  // 清理占位
-    // dailyQuotaUsed 保持不变（会在每日自动重置）
+    dailyQuotaReserved: 0,
+    willCancelAtPeriodEnd: admin.firestore.FieldValue.delete(),
+    subscriptionExpiresAt: admin.firestore.FieldValue.delete(),
   });
-  
   console.log(`Downgrade: User downgraded to ${newTier}, dailyQuotaReserved cleared`);
 }
 
 function getTierFromProductId(productId: string): string {
-  if (productId.includes("weekly")) return "weekly";
-  if (productId.includes("monthly")) return "monthly";
-  if (productId.includes("yearly")) return "yearly";
+  const p = (productId || "").toLowerCase();
+  if (p.includes("weekly")) return "weekly";
+  if (p.includes("monthly")) return "monthly";
+  if (p.includes("yearly") || p.includes("annual")) return "yearly";
   return "none";
+}
+
+/** 从 RevenueCat webhook 的 event 中解析本期到期时间，供 CANCELLATION 写入 subscriptionExpiresAt。 */
+function getExpirationTimestampFromEvent(event: any): admin.firestore.Timestamp | null {
+  if (!event) return null;
+  const ms = event.expiration_at_ms;
+  if (typeof ms === "number" && ms > 0) {
+    return admin.firestore.Timestamp.fromMillis(ms);
+  }
+  const s = event.expiration_at;
+  if (typeof s === "number" && s > 0) {
+    return admin.firestore.Timestamp.fromMillis(s * 1000);
+  }
+  const str = event.expires_date || event.period_end || event.current_period_end;
+  if (typeof str === "string") {
+    const d = new Date(str);
+    if (!isNaN(d.getTime())) {
+      return admin.firestore.Timestamp.fromDate(d);
+    }
+  }
+  // 若 RevenueCat 将到期时间放在嵌套路径（如 event.subscriber.subscriptions、event.entitlements 等），需在此扩展
+  return null;
 }
 
 /**
  * Webhook Handler：接收 Replicate 的预测完成回调
  * ✅ 当 Replicate 完成预测（成功或失败）时，会调用这个 endpoint
  * ✅ 处理结果：下载音频、上传 Storage、生成元数据、更新 Firestore
- * 
+ *
+ * ⚠️ LEGACY：当前生成流程已改用 Mureka API，歌曲仅写入 murekaTaskId，不写入 predictionId。
+ *    此 webhook 通过 predictionId 查歌，不会命中 Mureka 生成的歌曲。若已完全弃用 Replicate，
+ *    可删除本函数及 webhookApp，并在 Replicate 后台移除该 URL。
+ *
  * ⚠️ 使用 Express 来保留原始 body（用于签名验证）
  */
 // 创建 Express app 来处理 raw body
@@ -2344,11 +2406,15 @@ export const syncSubscriptionStatus = functions.https.onCall(async (data, contex
       console.log(`   - freeQuotaUsed preserved: ${currentUser.freeQuotaUsed || 0}`);
     }
 
-    // ✅ 如果用户从订阅转为免费，清理每日配额占位
-    // 注意：每日配额（dailyQuotaUsed）会在每日自动重置，所以不需要手动清理
+    // ✅ 如果用户从订阅转为免费，清理每日配额占位及取消态字段
     if (wasSubscribed && !isNowSubscribed) {
-      updateData.dailyQuotaReserved = 0; // 清理占位
+      updateData.dailyQuotaReserved = 0;
       console.log(`✅ User ${uid} unsubscribed, clearing dailyQuotaReserved`);
+    }
+    // ✅ 只要当前为非订阅，均删除 willCancelAtPeriodEnd / subscriptionExpiresAt，避免文档残留
+    if (!isNowSubscribed) {
+      updateData.willCancelAtPeriodEnd = admin.firestore.FieldValue.delete();
+      updateData.subscriptionExpiresAt = admin.firestore.FieldValue.delete();
     }
 
     // ✅ 如果订阅状态未变化，但订阅周期变化（升级/降级），也清理占位
@@ -2464,6 +2530,41 @@ export const dailyQuotaReset = functions
       console.error(`❌ Error in daily quota reset: ${error.message}`);
       throw error;
     }
+  });
+
+/**
+ * 定时任务：将「已取消、本期已到期」的用户置为 isPro=false。
+ * 依赖 handleCancellation 写入的 willCancelAtPeriodEnd 与 subscriptionExpiresAt。
+ * 每小时整点执行。
+ */
+export const subscriptionExpirationCheck = functions
+  .runWith({ timeoutSeconds: 300, memory: "256MB" })
+  .pubsub.schedule("0 * * * *")
+  .timeZone("UTC")
+  .onRun(async () => {
+    const db = admin.firestore();
+    const now = admin.firestore.Timestamp.now();
+    const snapshot = await db.collection("users").where("isPro", "==", true).get();
+    let expired = 0;
+    for (const doc of snapshot.docs) {
+      const d = doc.data();
+      if (d.willCancelAtPeriodEnd !== true || !d.subscriptionExpiresAt) continue;
+      const t = d.subscriptionExpiresAt;
+      const ms = !t ? 0 : (typeof t === "number" ? t : (typeof (t as any).toMillis === "function" ? (t as admin.firestore.Timestamp).toMillis() : 0));
+      if (ms > 0 && ms <= now.toMillis()) {
+        await doc.ref.update({
+          isPro: false,
+          subscriptionTier: "none",
+          dailyQuotaReserved: 0,
+          willCancelAtPeriodEnd: admin.firestore.FieldValue.delete(),
+          subscriptionExpiresAt: admin.firestore.FieldValue.delete(),
+        });
+        expired++;
+        console.log(`subscriptionExpirationCheck: set isPro=false for ${doc.id} (expired)`);
+      }
+    }
+    if (expired > 0) console.log(`subscriptionExpirationCheck: ${expired} users expired`);
+    return { expired };
   });
 
 /**
