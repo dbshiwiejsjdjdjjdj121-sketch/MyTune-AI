@@ -1,0 +1,234 @@
+/* Settings */
+"settings.title" = "Réglages";
+"settings.account" = "Compte";
+"settings.signInMethod" = "Méthode de connexion";
+"settings.subscription" = "Abonnement";
+"settings.storage" = "Stockage";
+"settings.offlineLibrary" = "Bibliothèque hors ligne";
+"settings.storageFooter" = "J'ai gardé ces mélodies près de toi pour les moments sans connexion.";
+"settings.legal" = "Mentions légales";
+"settings.privacyPolicy" = "Politique de confidentialité";
+"settings.termsOfService" = "Conditions d'utilisation";
+"settings.legalFooter" = "Consulte notre politique de confidentialité et nos conditions d'utilisation.";
+"settings.dangerZone" = "Zone dangereuse";
+"settings.deleteAccount" = "Supprimer le compte";
+"settings.dangerZoneFooterGuest" = "Les comptes invités sont temporaires. La suppression effacera définitivement cette session et toutes les données.";
+"settings.dangerZoneFooterSignedIn" = "Cette action supprime définitivement votre compte et toutes les données associées. Cette action est irréversible.";
+"settings.language" = "Langue";
+
+/* Tab bar */
+"tab.listen" = "Écouter";
+"tab.gallery" = "Galerie";
+"tab.settings" = "Réglages";
+
+/* Common */
+"common.free" = "Gratuit";
+"common.ok" = "OK";
+"common.cancel" = "Annuler";
+
+/* Home */
+"home.greetingLateNight" = "Pensées de nuit ? Je suis Lyra, dis-moi tout.";
+"home.greetingMorning" = "Bonjour. Je suis Lyra.";
+"home.greetingAfternoon" = "Bon après-midi. Je suis Lyra.";
+"home.greetingEvening" = "Bonsoir. Je suis Lyra.";
+"home.greetingLateNightAlt" = "Tard la nuit ? Je suis là, à t'écouter.";
+"home.promptShare" = "Raconte-moi une histoire, ou écrivons une chanson pour quelqu'un que tu aimes.";
+"home.secondsRemaining" = "secondes restantes";
+"home.freeSongsUsed" = "Tu as utilisé toutes tes chansons gratuites";
+"home.subscribeToContinue" = "Abonne-toi pour continuer à créer";
+"home.needToKnowYou" = "J'ai besoin de te connaître d'abord";
+"home.subscribeToPro" = "S'abonner à Pro";
+"home.gettingReady" = "Je me prépare pour toi...";
+"home.listeningHere" = "Je suis là, à t'écouter";
+"home.tapToShare" = "Appuie quand tu es prêt à partager";
+"home.quotaFormat" = "%d sur %d aujourd'hui";
+"home.alertErrorTitle" = "Une erreur s'est produite";
+"home.alertSuccessTitle" = "J'ai reçu tes mots";
+"home.alertSuccessMessage" = "Je travaille sur ta chanson. Elle sera prête bientôt.";
+"home.alertPermissionTitle" = "J'ai besoin de t'entendre";
+"home.alertOpenSettings" = "Ouvrir les réglages";
+"home.alertPermissionMessage" = "Autorise-moi à accéder à ton micro dans Réglages pour t'écouter.";
+"home.uploadingReceiving" = "Je reçois tes mots...";
+"home.disabledReasonNeedToKnowYou" = "J'ai besoin de te connaître d'abord";
+"home.disabledReasonSubscription" = "J'ai besoin de ton abonnement pour continuer";
+"home.errorLimitToday" = "J'ai atteint ma limite pour aujourd'hui. À demain.";
+"home.errorSignInRequired" = "Connecte-toi d'abord.";
+"home.errorFreeSongsUsed" = "Tu as utilisé toutes tes chansons gratuites. Abonne-toi pour continuer.";
+"home.errorLimitRest" = "J'ai atteint ma limite. Laisse-moi me reposer.";
+"home.errorUpgradePro" = "Abonne-toi pour continuer. Passe à Pro.";
+"home.errorGenericRetry" = "Un problème est survenu. Réessaie dans un moment.";
+"home.errorConnection" = "Problème de connexion. Peux-tu vérifier ta connexion ?";
+"home.errorSongFailed" = "Je n'ai pas pu terminer ta chanson. Réessaie.";
+"home.errorLoadSongData" = "Impossible de charger les données. Réessaie.";
+"home.errorLoadSong" = "Impossible de charger la chanson. Réessaie.";
+
+/* Library */
+"library.loadingMessage" = "Je me souviens de nos mélodies partagées...";
+"library.emptyTitle" = "Notre scène est silencieuse.";
+"library.emptySubtitle" = "Dis-moi ce qui est dans ton cœur, je te le chanterai.";
+"library.connectionIssue" = "Problème de connexion";
+"library.unableToConnect" = "Impossible de se connecter";
+"library.localFallbackMessage" = "Je suis un peu hors de portée, mais j'ai gardé tes favoris ici.";
+"library.ourGallery" = "Notre galerie";
+"library.errorConnection" = "Problème de connexion... Peux-tu vérifier ta connexion ?";
+"library.errorRemoveSong" = "Je n'ai pas pu supprimer cette chanson. Réessaie dans un moment.";
+"library.playbackErrorConnection" = "Problème de connexion... Peux-tu vérifier ta connexion ?";
+"library.playbackErrorReachMelody" = "Je n'arrive pas à jouer la mélodie. Réessaie dans un moment.";
+"library.playbackErrorNetworkUnavailable" = "Pas de réseau. Télécharge la chanson d'abord ou vérifie ta connexion.";
+"library.playbackErrorDownloadFailedFormat" = "Échec du téléchargement : %@. Vérifie ta connexion et réessaie.";
+
+/* Common (extra) */
+"common.appName" = "Hello Lyra";
+"common.delete" = "Supprimer";
+"common.success" = "Succès";
+"common.error" = "Erreur";
+"common.unknownError" = "Erreur inconnue";
+"common.defaultSongTitle" = "Une nouvelle mélodie pleine d'âme";
+"common.nowPlaying" = "Lecture en cours";
+"common.secondsShort" = "s";
+"common.openInBrowser" = "Ouvrir dans le navigateur";
+"common.shareSong" = "Partager la chanson";
+"common.shareOptionAudio" = "Partager en audio (MP3)";
+"common.shareOptionVideo" = "Partager en vidéo (MP4)";
+"common.shareVideoPreparing" = "Lyra scelle votre lettre musicale...";
+
+/* Settings (extra) */
+"settings.languageSystemDefault" = "Par défaut du système";
+"settings.localSongsCountFormat" = "%d morceaux enregistrés sur cet appareil";
+"settings.usageInfoManaged" = "Les informations d'utilisation sont gérées automatiquement.";
+"settings.deleteConfirmGuest" = "Cela supprimera définitivement votre compte invité et toutes les données. Cette action est irréversible.";
+"settings.deleteConfirmSignedIn" = "Cette action supprime définitivement votre compte et toutes les données associées. Cette action est irréversible.";
+"settings.accountDeletedSuccess" = "Votre compte a été supprimé.";
+"settings.deleteAccountFailed" = "Échec de la suppression du compte. Veuillez réessayer.";
+
+/* Auth */
+"auth.tagline" = "Je suis là pour t'écouter et te chanter ton cœur.";
+"auth.continueWithGoogle" = "Continuer avec Google";
+"auth.continueAsGuest" = "Continuer en tant qu'invité";
+
+/* Onboarding */
+"onboarding.title1" = "Salut, je suis Lyra.";
+"onboarding.subtitle1" = "Je crois que chaque cœur a une chanson, et chaque émotion mérite une mélodie.";
+"onboarding.title2" = "Je suis ta confidente musicale.";
+"onboarding.subtitle2" = "Parle avec ton cœur — la joie, le calme, le lourd. Je suis là pour écouter et te chanter en retour.";
+"onboarding.title3" = "Créons ta bande-son. Ensemble.";
+"onboarding.subtitle3" = "Touchez pour commencer.";
+"onboarding.buttonMeetLyra" = "Rencontrer Lyra";
+
+/* Composing */
+"composing.message1Title" = "J'écoute ton cœur...";
+"composing.message1Subtitle" = "Je comprends chaque mot que tu as partagé.";
+"composing.message2Title" = "Je tisse ton histoire en mélodie...";
+"composing.message2Subtitle" = "Je trouve le rythme parfait pour tes émotions.";
+"composing.message3Title" = "Lyra compose...";
+"composing.message3Subtitle" = "Chaque note est choisie avec soin pour toi.";
+"composing.message4Title" = "On y est presque...";
+"composing.message4Subtitle" = "Ta chanson prend sa forme finale.";
+"composing.message5Title" = "Encore un instant...";
+"composing.message5Subtitle" = "J'ajoute les dernières touches.";
+
+/* Hints */
+"hints.1" = "Parle-moi d'un souvenir que tu ne veux jamais oublier...";
+"hints.2" = "Une mélodie unique, rien que pour toi";
+"hints.3" = "Je composerai une chanson qui n'existe nulle part ailleurs";
+"hints.4" = "Comment te sens-tu ce soir, vraiment ?";
+"hints.5" = "Envoyer une chanson à un ami ?";
+"hints.6" = "Qu'est-ce qui t'a fait sourire aujourd'hui ?";
+
+/* Resting */
+"resting.title" = "Lyra se repose.";
+"resting.subtitle" = "J'ai partagé 5 mélodies avec toi aujourd'hui. Laissons ces chansons résonner, et demain je serai prête à écouter ton cœur à nouveau.";
+"resting.button" = "Écouter nos souvenirs";
+
+/* Player */
+"player.downloadingMessage" = "Lyra est en train de récupérer ce souvenir pour toi...";
+
+/* Song Card */
+"songCard.pendingMessage" = "Je trouve la mélodie idéale pour tes mots...";
+
+/* Sign In Sheet */
+"signInSheet.guestAccount" = "Compte invité";
+"signInSheet.signedIn" = "Connecté";
+"signInSheet.methodFormat" = "Méthode de connexion : %@";
+"signInSheet.guestAboutTitle" = "À propos des comptes invités";
+"signInSheet.guestStoredLocally" = "Tes créations sont stockées localement";
+"signInSheet.guestTemporary" = "Les comptes invités sont temporaires";
+"signInSheet.guestDataMayBeLost" = "Les données peuvent être perdues si vous supprimez l'app";
+"signInSheet.guestUpgradePrompt" = "Connectez-vous avec Apple pour enregistrer vos créations en toute sécurité";
+"signInSheet.continueWithApple" = "Continuer avec Apple";
+"signInSheet.signedInSecurelyFormat" = "Votre compte est connecté en toute sécurité avec %@.";
+"signInSheet.creationsSynced" = "Vos créations sont synchronisées et sauvegardées sur votre compte.";
+"signInSheet.accountTitle" = "Compte";
+"signInSheet.done" = "Terminé";
+
+/* Subscription */
+"subscription.title" = "Abonnement";
+"subscription.restore" = "Restaurer";
+"subscription.done" = "Terminé";
+"subscription.currentPlanFree" = "Formule gratuite";
+"subscription.currentPlanPro" = "Formule Pro";
+"subscription.benefitsTitle" = "Avantages Lyra Pro";
+"subscription.freeFeature1" = "5 mélodies de départ pour commencer votre voyage";
+"subscription.freeFeature2" = "Génération musicale IA de haute qualité";
+"subscription.freeFeature3" = "Toutes les fonctionnalités essentielles";
+"subscription.proFeature1" = "5 créations premium par jour";
+"subscription.proFeature1Subtitle" = "Tous les forfaits d'abonnement";
+"subscription.proFeature2" = "Génération musicale IA de haute qualité";
+"subscription.proFeature3" = "Traitement prioritaire";
+"subscription.proFeature4" = "Toutes les fonctionnalités avancées";
+"subscription.purchaseSuccessTitle" = "Achat réussi";
+"subscription.purchaseSuccessMessage" = "Votre abonnement est actif. Profitez de créations illimitées !";
+"subscription.purchaseFailedTitle" = "Achat échoué";
+"subscription.purchaseFailedDefaultMessage" = "Veuillez réessayer.";
+"subscription.restoreSuccessTitle" = "Restauration réussie";
+"subscription.restoreSuccessMessage" = "Vos achats ont été restaurés.";
+"subscription.legalIntro" = "En vous abonnant, vous acceptez notre";
+"subscription.legalPrivacy" = "Politique de confidentialité";
+"subscription.legalTermsOfUse" = "Conditions d'utilisation";
+"subscription.legalEula" = "EULA";
+"subscription.legalAutoRenew" = "Les abonnements se renouvellent automatiquement, sauf annulation. Annulez à tout moment dans Réglages.";
+"subscription.alreadySubscribedFormat" = "Vous êtes abonné au plan %@";
+"subscription.packageWeekly" = "Hebdomadaire";
+"subscription.packageMonthly" = "Mensuel";
+"subscription.packageYearly" = "Annuel";
+"subscription.packageGeneric" = "Abonnement";
+"subscription.periodPerWeek" = "par semaine";
+"subscription.periodPerMonth" = "par mois";
+"subscription.periodPerYear" = "par an";
+"subscription.badgeBestValue" = "MEILLEURE OFFRE";
+"subscription.badgePopular" = "POPULAIRE";
+"subscription.savingsYearly" = "Économisez 40 $/an";
+"subscription.offeringsUnavailable" = "Offres d'abonnement indisponibles. Veuillez réessayer.";
+"subscription.packageNotFound" = "Forfait d'abonnement introuvable. Veuillez réessayer.";
+
+/* Privacy Policy */
+"privacy.title" = "Politique de confidentialité";
+"privacy.effectiveDate" = "Date d'effet : 22 janvier 2026";
+"privacy.section1Title" = "1. Informations collectées";
+"privacy.section1Content" = "- Données vocales : Pour fournir notre service principal, nous collectons des enregistrements de vos confessions vocales. Ces données sont traitées pour générer de la musique personnalisée.\n\n- Informations de compte : Nous collectons les informations fournies via Apple ou Google, telles que votre nom et votre adresse e-mail.\n\n- Données d'utilisation : Nous suivons le nombre de chansons générées pour gérer vos quotas quotidiens et à vie.\n\n- Informations sur l'appareil : Nous pouvons collecter des données de diagnostic de base pour améliorer les performances de l'app.";
+"privacy.section2Title" = "2. Utilisation de vos informations";
+"privacy.section2Content" = "- Pour créer des paroles et de la musique personnalisées via nos partenaires IA.\n\n- Pour maintenir la \"mémoire\" de Lyra et assurer une continuité émotionnelle dans vos interactions.\n\n- Pour gérer vos abonnements Pro et appliquer des limites d'utilisation.\n\n- Pour fournir un support technique et répondre à vos demandes.";
+"privacy.section3Title" = "3. Partage des données et tiers";
+"privacy.section3Content" = "Nous utilisons des services d'IA tiers pour traiter les données :\n\n- Google Gemini : Pour l'analyse audio et la génération de paroles.\n\n- Mureka API : Pour la synthèse musicale.\n\nNous ne vendons pas vos données personnelles à des tiers. Les données partagées avec ces partenaires sont utilisées uniquement pour générer votre contenu.";
+"privacy.section4Title" = "4. Conservation et suppression des données";
+"privacy.section4Content" = "- Vos enregistrements et chansons générées sont stockés en toute sécurité sur Firebase.\n\n- Vous pouvez supprimer votre compte à tout moment via le bouton \"Supprimer le compte\" dans les réglages de l'app. Après suppression, toutes vos données personnelles, enregistrements vocaux et chansons générées seront définitivement supprimés de nos serveurs.";
+"privacy.section5Title" = "5. Confidentialité des enfants";
+"privacy.section5Content" = "Hello Lyra n'est pas destiné aux enfants de moins de 13 ans. Nous ne collectons pas sciemment de données d'enfants.";
+"privacy.section6Title" = "6. Nous contacter";
+"privacy.section6Content" = "Si vous avez des questions sur cette politique de confidentialité, veuillez nous contacter à :\n\nEmail: yiwangyuai1987@gmail.com";
+
+/* Terms of Service */
+"terms.title" = "Conditions de service et support";
+"terms.effectiveDate" = "Date d'effet : 22 janvier 2026";
+"terms.section1Title" = "1. Description du service";
+"terms.section1Content" = "Hello Lyra est un compagnon émotionnel alimenté par l'IA qui crée de la musique originale à partir de la voix de l'utilisateur. Le service utilise des technologies d'IA générative (Gemini et Mureka).";
+"terms.section2Title" = "2. Abonnements et paiements";
+"terms.section2Content" = "- Formules : Nous proposons des abonnements hebdomadaire (4,99 $), mensuel (9,99 $) et annuel (79,99 $).\n\n- Facturation : Tous les paiements sont traités via l'App Store d'Apple. Les abonnements se renouvellent automatiquement sauf annulation au moins 24 heures avant la fin de la période en cours.\n\n- Remboursements : Les demandes de remboursement doivent être adressées à l'assistance Apple.";
+"terms.section3Title" = "3. Limites d'utilisation";
+"terms.section3Content" = "- Les utilisateurs gratuits ont droit à 5 générations de chansons à vie.\n\n- Les utilisateurs Pro sont limités à 5 générations de chansons par jour afin de garantir la stabilité et la qualité du service.";
+"terms.section4Title" = "4. Propriété du contenu";
+"terms.section4Content" = "Les utilisateurs conservent les droits sur l'entrée vocale fournie. La musique générée est destinée à un usage personnel et non commercial, sauf indication contraire dans des termes de licence Pro spécifiques.";
+"terms.section5Title" = "5. Support technique";
+"terms.section5Content" = "Si vous rencontrez des problèmes avec :\n\n- La génération ou la lecture de chansons\n- Le statut d'abonnement\n- Les crashs ou bugs de l'application\n\nVeuillez contacter notre équipe de support. Nous visons à répondre à toutes les demandes sous 48 heures.\n\nContact support :\nEmail: yiwangyuai1987@gmail.com";
+"terms.section6Title" = "6. Avertissement";
+"terms.section6Content" = "La technologie d'IA peut être imprévisible. Hello Lyra ne garantit pas que chaque chanson générée répondra aux attentes artistiques ou sera exempte d'artefacts techniques.";

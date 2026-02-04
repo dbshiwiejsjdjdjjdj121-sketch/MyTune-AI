@@ -2,9 +2,13 @@ import SwiftUI
 
 struct SongCardView: View {
     let song: Song
+    /// 是否已下载（由父视图从 downloadedIds Set 传入，避免卡片内磁盘 I/O）
+    let isDownloaded: Bool
     let onDelete: () -> Void
     let onPlay: () -> Void
-    let onDownloadComplete: (() -> Void)?  // ✅ 下载完成回调（用于刷新 UI）
+    let onDownloadComplete: (() -> Void)?  // 下载完成后父视图调用 markSongDownloaded，无需整表重载
+    /// 用户选择「分享视频」时由父视图执行（父视图负责 loading 与合成）
+    var onShareVideo: (() -> Void)? = nil
     
     @State private var audioPlayerService = AudioPlayerService.shared
     @State private var breathingOpacity: Double = 0.6
@@ -12,6 +16,7 @@ struct SongCardView: View {
     @State private var draggedProgress: Double = 0.0  // ✅ 拖拽时的本地进度值（避免与计时器冲突）
     @State private var showMoreButton = false  // ✅ 三点按钮显示状态
     @State private var isDownloading = false  // ✅ 下载状态
+    @State private var showShareChoice = false
     
     private var isCurrentlyPlaying: Bool {
         audioPlayerService.isPlaying && audioPlayerService.currentSongId == song.id
@@ -26,7 +31,7 @@ struct SongCardView: View {
             // 标题和元数据区域
             HStack {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(song.title ?? "A New Soulful Melody")
+                    Text(song.title ?? L10n.Common.defaultSongTitle)
                         .font(.title3)
                         .bold()
                         .foregroundColor(.white)
@@ -36,9 +41,9 @@ struct SongCardView: View {
                 }
                 Spacer()
                 
-                // ✅ 本地/云端状态标识
+                // ✅ 本地/云端状态标识（使用传入的 isDownloaded，不读 song.isDownloaded）
                 if song.status == .completed {
-                    if song.isDownloaded {
+                    if isDownloaded {
                         // 本地文件：显示对勾图标
                         Image(systemName: "checkmark.circle.fill")
                             .foregroundColor(.green)
@@ -104,7 +109,7 @@ struct SongCardView: View {
                                 WaveformBarsView(isActive: true)
                                 PlayButton(
                                     songId: song.id,
-                                    isDownloaded: song.isDownloaded,
+                                    isDownloaded: isDownloaded,
                                     isCurrentlyPlaying: true
                                 )
                             }
@@ -112,7 +117,7 @@ struct SongCardView: View {
                             // 未播放：显示播放按钮
                             PlayButton(
                                 songId: song.id,
-                                isDownloaded: song.isDownloaded,
+                                isDownloaded: isDownloaded,
                                 isCurrentlyPlaying: false
                             )
                         }
@@ -214,7 +219,7 @@ struct SongCardView: View {
                         Image(systemName: "music.note")
                             .foregroundColor(.purple.opacity(0.7))
                             .font(.caption)
-                        Text("I'm finding the right melody for your words...")
+                        Text(L10n.SongCard.pendingMessage)
                             .font(.caption)
                             .foregroundColor(.purple.opacity(0.7))
                     }
@@ -228,14 +233,14 @@ struct SongCardView: View {
         }
         .overlay(alignment: .bottomTrailing) {
             // ✅ 智能显示的三点按钮（仅在已完成且已下载时显示）
-            if song.status == .completed && song.isDownloaded {
+            if song.status == .completed && isDownloaded {
                 Button {
                     // 触觉反馈
                     let impact = UIImpactFeedbackGenerator(style: .light)
                     impact.impactOccurred()
                     
                     // 显示分享菜单
-                    shareSong()
+                    showShareChoice = true
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 13, weight: .medium))
@@ -254,7 +259,7 @@ struct SongCardView: View {
         }
         .onTapGesture {
             // 点击卡片其他区域时，如果三点按钮可见，让它更明显
-            if song.status == .completed && song.isDownloaded {
+            if song.status == .completed && isDownloaded {
                 withAnimation {
                     showMoreButton = true
                 }
@@ -265,6 +270,15 @@ struct SongCardView: View {
                     }
                 }
             }
+        }
+        .confirmationDialog(L10n.Common.shareSong, isPresented: $showShareChoice, titleVisibility: .visible) {
+            Button(L10n.Common.shareOptionAudio) {
+                shareSong()
+            }
+            Button(L10n.Common.shareOptionVideo) {
+                onShareVideo?()
+            }
+            Button(L10n.Common.cancel, role: .cancel) {}
         }
         .contextMenu {
             contextMenuItems()
@@ -294,15 +308,13 @@ struct SongCardView: View {
     @ViewBuilder
     private func contextMenuItems() -> some View {
         if song.status == .completed {
-            if song.isDownloaded {
+            if isDownloaded {
                 Button {
-                    // 触觉反馈
                     let impact = UIImpactFeedbackGenerator(style: .light)
                     impact.impactOccurred()
-                    
-                    shareSong()
+                    showShareChoice = true
                 } label: {
-                    Label("Share Song", systemImage: "square.and.arrow.up")
+                    Label(L10n.Common.shareSong, systemImage: "square.and.arrow.up")
                 }
             }
             
@@ -313,26 +325,19 @@ struct SongCardView: View {
                 
                 onDelete()
             } label: {
-                Label("Delete", systemImage: "trash")
+                Label(L10n.Common.delete, systemImage: "trash")
             }
         }
     }
     
-    // ✅ 分享歌曲
     private func shareSong() {
         guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-              let rootViewController = windowScene.windows.first?.rootViewController else {
-            print("❌ Failed to get root view controller for sharing")
-            return
-        }
-        
-        // 找到最顶层的 ViewController
+              let rootViewController = windowScene.windows.first?.rootViewController else { return }
         var topViewController = rootViewController
         while let presented = topViewController.presentedViewController {
             topViewController = presented
         }
-        
-        // 调用分享服务
         ShareService.shared.shareSong(song, from: topViewController)
     }
+    
 }

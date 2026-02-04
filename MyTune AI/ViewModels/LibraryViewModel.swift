@@ -13,11 +13,19 @@ class LibraryViewModel {
     var errorMessage: String?
     var isUsingLocalFallback = false // 标记是否使用了本地兜底数据
     
+    /// 已下载歌曲 ID 集合（后台扫描一次，卡片只读此 Set，避免每卡多次磁盘 I/O）
+    var downloadedIds: Set<String> = []
+    
     // 播放相关的错误提示
     var playbackErrorMessage: String?
     
     // 侧滑状态：当前打开的卡片 ID（确保同一时间只有一个卡片被滑开）
     var activeSwipeId: String? = nil
+    
+    /// 下载完成后仅更新 Set，不整表重载（由 LibraryView 的 onDownloadComplete 调用）
+    func markSongDownloaded(_ songId: String) {
+        downloadedIds.insert(songId)
+    }
     
     /// 加载歌曲列表并同步下载缺失的歌曲
     /// 本地优先策略：如果 Firestore 查询失败，扫描本地文件夹展示已下载的歌曲
@@ -40,15 +48,17 @@ class LibraryViewModel {
             
             songs = try snapshot.documents.compactMap { try $0.data(as: Song.self) }
             
-            // ✅ 优化：文件迁移移到后台，不阻塞 UI
-            Task { @MainActor in
-                let localSongIds = LibraryService.shared.scanLocalSongs()
-                for songId in localSongIds {
-                    LibraryService.shared.migrateFileIfNeeded(songId: songId)
+            // ✅ 后台扫描 + 迁移，结果写回 downloadedIds，不阻塞主线程
+            let myTunesURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("MyTunes")
+            Task.detached(priority: .utility) { [weak self] in
+                let ids = LibraryService.scanSongIds(in: myTunesURL)
+                for songId in ids {
+                    LibraryService.migrateFileIfNeeded(songId: songId, directoryURL: myTunesURL)
                 }
+                await MainActor.run { self?.downloadedIds = Set(ids) }
             }
             
-            // ✅ 优化：延迟同步下载，不阻塞 UI
+            // ✅ 延迟同步下载，不阻塞 UI
             Task.detached(priority: .background) {
                 await LibraryService.shared.syncAllSongs(for: uid)
             }
@@ -56,47 +66,50 @@ class LibraryViewModel {
         } catch {
             // Firestore 查询失败（索引缺失、网络问题等）
             print("❌ Error loading songs from Firestore: \(error)")
-            errorMessage = "I'm having trouble connecting to the stars... Could you check your internet for me?"
+            errorMessage = L10n.Library.errorConnection
             
-            // ✅ 优化：只在 Firestore 查询失败时才扫描本地文件
-            let localSongIds = libraryService.scanLocalSongs()
+            // ✅ 后台扫描本地目录，再在主线程设置占位列表与 downloadedIds
+            let myTunesURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("MyTunes")
+            let localSongIds = await Task.detached(priority: .utility) {
+                LibraryService.scanSongIds(in: myTunesURL)
+            }.value
             
             if !localSongIds.isEmpty {
-                // 从本地文件创建占位 Song 对象
-                songs = localSongIds.map { songId in
-                    libraryService.createPlaceholderSong(from: songId, userId: uid)
-                }
+                downloadedIds = Set(localSongIds)
+                songs = localSongIds.map { libraryService.createPlaceholderSong(from: $0, userId: uid) }
                 isUsingLocalFallback = true
                 print("✅ Loaded \(songs.count) songs from local storage (fallback mode)")
-                
-                // 尝试从 Firestore 获取缺失的元数据（后台进行，不阻塞）
-                Task { @MainActor in
-                    await enrichLocalSongsWithMetadata(userId: uid)
-                }
+                Task { await enrichLocalSongsWithMetadata(userId: uid) }
             } else {
-                // 本地也没有文件
                 songs = []
+                downloadedIds = []
                 print("⚠️ No songs found in local storage")
             }
         }
     }
     
-    /// 从 Firestore 获取元数据，补充本地占位 Song 对象
+    /// 从 Firestore 并行获取元数据，补充本地占位 Song 对象（TaskGroup 并发，避免串行等待）
     private func enrichLocalSongsWithMetadata(userId: String) async {
-        for (index, song) in songs.enumerated() {
-            do {
-                let snapshot = try await firebaseService.db.collection("songs")
-                    .document(song.id)
-                    .getDocument()
-                
-                if snapshot.exists, let enrichedSong = try? snapshot.data(as: Song.self) {
-                    // 更新歌曲元数据
-                    songs[index] = enrichedSong
+        let list = songs
+        let db = firebaseService.db
+        let results: [(Int, Song?)] = await withTaskGroup(of: (Int, Song?).self) { group in
+            for (index, song) in list.enumerated() {
+                group.addTask {
+                    do {
+                        let snapshot = try await db.collection("songs").document(song.id).getDocument()
+                        if snapshot.exists, let enriched = try? snapshot.data(as: Song.self) {
+                            return (index, enriched)
+                        }
+                    } catch {}
+                    return (index, nil)
                 }
-            } catch {
-                // 静默失败，保持占位数据
-                continue
             }
+            var out: [(Int, Song?)] = []
+            for await pair in group { out.append(pair) }
+            return out
+        }
+        for (index, maybeSong) in results {
+            if let s = maybeSong { songs[index] = s }
         }
     }
     
@@ -109,15 +122,16 @@ class LibraryViewModel {
             audioPlayerService.stop()
         }
         
-        // 立即从列表中移除（乐观更新）
+        // 立即从列表中移除并同步 downloadedIds（乐观更新）
         let songId = song.id
         songs.removeAll { $0.id == songId }
+        downloadedIds.remove(songId)
         
         do {
             try await libraryService.deleteSong(song, userId: uid)
         } catch {
             // 如果删除失败，重新加载列表
-            errorMessage = "I couldn't remove that song right now. Let me try again in a moment."
+            errorMessage = L10n.Library.errorRemoveSong
             print("❌ Error deleting song: \(error)")
             // 重新加载以恢复状态
             await loadSongs()
@@ -138,26 +152,26 @@ class LibraryViewModel {
             playbackErrorMessage = nil
         } catch AudioPlayerError.fileNotFound {
             // 远程 URL 获取失败（可能是网络问题或权限问题）
-            playbackErrorMessage = "I'm having trouble connecting to the stars... Could you check your internet for me?"
+            playbackErrorMessage = L10n.Library.playbackErrorConnection
             Logger.error("Failed to get remote URL: \(AudioPlayerError.fileNotFound)", category: "LibraryViewModel")
             AnalyticsService.shared.recordError(AudioPlayerError.fileNotFound)
         } catch AudioPlayerError.playbackFailed {
             // 播放失败（可能是文件格式问题或网络问题）
-            playbackErrorMessage = "I can't reach the melody right now. Let me try again in a moment."
+            playbackErrorMessage = L10n.Library.playbackErrorReachMelody
             Logger.error("Playback error: \(AudioPlayerError.playbackFailed)", category: "LibraryViewModel")
             AnalyticsService.shared.recordError(AudioPlayerError.playbackFailed)
         } catch AudioPlayerError.networkUnavailable {
             // 网络不可用
-            playbackErrorMessage = "Network unavailable. Please download the song first or check your internet connection."
+            playbackErrorMessage = L10n.Library.playbackErrorNetworkUnavailable
             Logger.error("Network unavailable: \(AudioPlayerError.networkUnavailable)", category: "LibraryViewModel")
             AnalyticsService.shared.recordError(AudioPlayerError.networkUnavailable)
         } catch AudioPlayerError.downloadFailed(let reason) {
             // ✅ 下载失败（带详细原因）
-            playbackErrorMessage = "Failed to download song: \(reason). Please check your network connection and try again."
+            playbackErrorMessage = String(format: L10n.Library.playbackErrorDownloadFailedFormat, reason)
             Logger.error("Download failed: \(reason)", category: "LibraryViewModel")
             AnalyticsService.shared.recordError(AudioPlayerError.downloadFailed(reason))
         } catch let err {
-            playbackErrorMessage = "I can't reach the melody right now. Let me try again in a moment."
+            playbackErrorMessage = L10n.Library.playbackErrorReachMelody
             Logger.error("Unexpected playback error: \(err)", category: "LibraryViewModel")
             AnalyticsService.shared.recordError(err)
         }

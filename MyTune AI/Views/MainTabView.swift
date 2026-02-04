@@ -7,19 +7,19 @@ struct MainTabView: View {
         TabView(selection: $selectedTab) {
             HomeView(selectedTab: $selectedTab)
                 .tabItem {
-                    Label("Listen", systemImage: "house.fill")
+                    Label(L10n.Tab.listen, systemImage: "house.fill")
                 }
                 .tag(0)
             
             LibraryView()
                 .tabItem {
-                    Label("Gallery", systemImage: "music.note.list")
+                    Label(L10n.Tab.gallery, systemImage: "music.note.list")
                 }
                 .tag(1)
             
             SettingsView(selectedTab: $selectedTab)
                 .tabItem {
-                    Label("Settings", systemImage: "gearshape.fill")
+                    Label(L10n.Tab.settings, systemImage: "gearshape.fill")
                 }
                 .tag(2)
         }

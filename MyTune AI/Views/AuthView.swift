@@ -24,11 +24,11 @@ struct AuthView: View {
                             )
                         )
                     
-                    Text("Lyra")
+                    Text(L10n.Common.appName)
                         .font(.system(size: 42, weight: .bold))
                         .foregroundColor(.white)
                     
-                    Text("I'm here to listen, and sing your heart back to you.")
+                    Text(L10n.Auth.tagline)
                         .font(.system(size: 18, weight: .medium))
                         .foregroundColor(.gray)
                         .multilineTextAlignment(.center)
@@ -63,7 +63,7 @@ struct AuthView: View {
                     }) {
                         HStack {
                             Image(systemName: "globe")
-                            Text("Continue with Google")
+                            Text(L10n.Auth.continueWithGoogle)
                         }
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundColor(.black)
@@ -79,7 +79,7 @@ struct AuthView: View {
                             await viewModel.signInAnonymously()
                         }
                     }) {
-                        Text("Continue as Guest")
+                        Text(L10n.Auth.continueAsGuest)
                             .font(.system(size: 17, weight: .medium))
                             .foregroundColor(.white)
                             .frame(maxWidth: .infinity)

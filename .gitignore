@@ -25,3 +25,6 @@ firebase-debug.log
 
 # macOS
 .DS_Store
+
+# Sensitive config (see Secrets.xcconfig.example)
+Secrets.xcconfig

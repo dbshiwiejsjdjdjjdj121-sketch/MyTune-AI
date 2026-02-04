@@ -4,6 +4,8 @@ struct LibraryView: View {
     @State private var viewModel = LibraryViewModel()
     @State private var showingShareSheet = false
     @State private var shareURL: URL?
+    @State private var shareChoiceSong: Song? = nil
+    @State private var shareVideoLoading = false
     @State private var errorBannerVisible = true
     @State private var audioPlayerService = AudioPlayerService.shared
     @State private var showLyricsCard: Bool = false
@@ -19,7 +21,7 @@ struct LibraryView: View {
                     VStack(spacing: 16) {
                         ProgressView()
                             .tint(.white)
-                        Text("Remembering our shared melodies...")
+                        Text(L10n.Library.loadingMessage)
                             .font(.subheadline)
                             .foregroundColor(.gray)
                     }
@@ -29,11 +31,11 @@ struct LibraryView: View {
                             .font(.system(size: 48))
                             .foregroundColor(.gray.opacity(0.6))
                         
-                        Text("Our stage is silent.")
+                        Text(L10n.Library.emptyTitle)
                             .font(.title2)
                             .foregroundColor(.white)
                         
-                        Text("Tell me what's on your heart, and I'll sing it back to you.")
+                        Text(L10n.Library.emptySubtitle)
                             .font(.subheadline)
                             .foregroundColor(.gray)
                             .multilineTextAlignment(.center)
@@ -52,7 +54,7 @@ struct LibraryView: View {
                                     )
                                 
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text("Connection Issue")
+                                    Text(L10n.Library.connectionIssue)
                                         .font(.system(size: 14, weight: .semibold))
                                         .foregroundColor(.white)
                                     
@@ -108,7 +110,7 @@ struct LibraryView: View {
                                         )
                                     
                                     VStack(alignment: .leading, spacing: 4) {
-                                        Text("Unable to Connect")
+                                        Text(L10n.Library.unableToConnect)
                                             .font(.system(size: 15, weight: .semibold))
                                             .foregroundColor(.white)
                                         
@@ -169,11 +171,12 @@ struct LibraryView: View {
                                         }
                                     },
                                     onShare: {
-                                        exportMP3(song)
+                                        shareChoiceSong = song
                                     }
                                 ) {
                                     SongCardView(
                                         song: song,
+                                        isDownloaded: viewModel.downloadedIds.contains(song.id),
                                         onDelete: {
                                             Task {
                                                 await viewModel.deleteSong(song)
@@ -185,10 +188,10 @@ struct LibraryView: View {
                                             }
                                         },
                                         onDownloadComplete: {
-                                            // ✅ 下载完成后刷新歌曲列表（更新 isDownloaded 状态）
-                                            Task {
-                                                await viewModel.loadSongs()
-                                            }
+                                            viewModel.markSongDownloaded(song.id)
+                                        },
+                                        onShareVideo: {
+                                            startShareVideo(song)
                                         }
                                     )
                                 }
@@ -231,7 +234,7 @@ struct LibraryView: View {
                                 .font(.system(size: 14, weight: .medium))
                                 .foregroundColor(.white.opacity(0.8))
                             
-                            Text("I'm a bit out of reach right now, but I've kept your favorites safe here.")
+                            Text(L10n.Library.localFallbackMessage)
                                 .font(.system(size: 13, weight: .regular))
                                 .foregroundColor(.white.opacity(0.9))
                                 .lineLimit(2)
@@ -295,7 +298,44 @@ struct LibraryView: View {
                 .animation(.spring(response: 0.4, dampingFraction: 0.8), value: viewModel.playbackErrorMessage)
                 .animation(.spring(response: 0.4, dampingFraction: 0.8), value: viewModel.isUsingLocalFallback)
             }
-            .navigationTitle("Our Gallery")
+            .confirmationDialog(L10n.Common.shareSong, isPresented: Binding(
+                get: { shareChoiceSong != nil },
+                set: { if !$0 { shareChoiceSong = nil } }
+            ), titleVisibility: .visible) {
+                if let song = shareChoiceSong {
+                    Button(L10n.Common.shareOptionAudio) {
+                        shareChoiceSong = nil
+                        exportMP3(song)
+                    }
+                    Button(L10n.Common.shareOptionVideo) {
+                        let s = song
+                        shareChoiceSong = nil
+                        startShareVideo(s)
+                    }
+                }
+                Button(L10n.Common.cancel, role: .cancel) {
+                    shareChoiceSong = nil
+                }
+            }
+            .overlay {
+                if shareVideoLoading {
+                    ZStack {
+                        Color.black.opacity(0.7)
+                            .ignoresSafeArea()
+                        VStack(spacing: 20) {
+                            ProgressView()
+                                .tint(.white)
+                                .scaleEffect(1.2)
+                            Text(L10n.Common.shareVideoPreparing)
+                                .font(.system(size: 17, weight: .medium, design: .serif))
+                                .foregroundColor(.white.opacity(0.95))
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 40)
+                        }
+                    }
+                }
+            }
+            .navigationTitle(L10n.Library.ourGallery)
             .task {
                 await viewModel.loadSongs()
             }
@@ -325,6 +365,41 @@ struct LibraryView: View {
                 if let url = shareURL {
                     ShareSheet(activityItems: [url])
                 }
+            }
+        }
+    }
+    
+    // MARK: - Share options (Audio / Video)
+    
+    private func startShareVideo(_ song: Song) {
+        shareVideoLoading = true
+        guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+              let rootViewController = windowScene.windows.first?.rootViewController else {
+            shareVideoLoading = false
+            return
+        }
+        var topViewController = rootViewController
+        while let presented = topViewController.presentedViewController {
+            topViewController = presented
+        }
+        let posterImage: UIImage? = {
+            let view = SharePosterCardView(song: song)
+            let renderer = ImageRenderer(content: view)
+            renderer.proposedSize = .init(width: 1080, height: 1920)
+            return renderer.uiImage
+        }()
+        guard let image = posterImage else {
+            shareVideoLoading = false
+            return
+        }
+        Task {
+            do {
+                try await ShareService.shared.shareSongAsVideo(song: song, posterImage: image, from: topViewController)
+            } catch {
+                print("❌ Share video failed: \(error)")
+            }
+            await MainActor.run {
+                shareVideoLoading = false
             }
         }
     }

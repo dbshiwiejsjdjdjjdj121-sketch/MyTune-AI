@@ -26,8 +26,9 @@ struct MyTune_AIApp: App {
     var body: some Scene {
         WindowGroup {
             ContentRootView()
-                // ✅ 只在这里注入一次 shared
                 .environment(FirebaseService.shared)
+                .environment(LanguageManager.shared)
+                .id(LanguageManager.shared.currentLanguageCode)
         }
     }
 }
@@ -85,8 +86,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             }
         }
         
-        // ✅ RevenueCat SDK 配置（生产环境）
-        RevenueCatService.shared.configure(apiKey: "appl_uFqbLhIyQqNyDxiMjnbcyEashHH")
+        // ✅ RevenueCat SDK 配置：优先从 xcconfig/Info.plist 读取（Secrets.xcconfig），否则回退
+        let plistKey = Bundle.main.infoDictionary?["REVENUECAT_PUBLIC_API_KEY"] as? String
+        let rcKey = (plistKey != nil && !plistKey!.isEmpty) ? plistKey! : "app1_uFqbLhIyQqNyDxiMjnbcjEashHH"
+        RevenueCatService.shared.configure(apiKey: rcKey)
         
         // ✅ 监听 Auth 状态变化，设置 Analytics 用户 ID
         _ = Auth.auth().addStateDidChangeListener { _, user in

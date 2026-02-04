@@ -26,6 +26,8 @@ enum ActiveSheet: Identifiable {
 struct SettingsView: View {
     @Environment(FirebaseService.self)
     private var firebaseService
+    @Environment(LanguageManager.self)
+    private var languageManager
     
     // ✅ 新增：用于程序化跳转到 Gallery
     @Binding var selectedTab: Int
@@ -42,57 +44,75 @@ struct SettingsView: View {
     @State private var isDeleting = false
     
     var body: some View {
+        @Bindable var lm = languageManager
         NavigationStack {
             ZStack {
                 // ✅ 背景放在 ZStack 外層
                 Color.black.ignoresSafeArea()
                 
                 List {
+                    // MARK: - Language Section (iOS native dropdown menu)
+                    Section {
+                        Picker(selection: $lm.currentLanguage) {
+                            ForEach(AppLanguage.allCases) { lang in
+                                Text(lang == .system ? L10n.Settings.languageSystemDefault : lang.displayName)
+                                    .tag(lang)
+                            }
+                        } label: {
+                            HStack {
+                                Image(systemName: "globe")
+                                    .foregroundColor(.blue)
+                                Text(L10n.Settings.language)
+                                    .foregroundColor(.white)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .tint(.gray)
+                    } header: {
+                        Text(L10n.Settings.language)
+                    }
+                    .listRowBackground(Color.gray.opacity(0.12))
+                    
                     // MARK: - Account Section
                     Section {
-                        // Sign In Method - 可點擊
                         Button {
                             activeSheet = .signIn
                         } label: {
                             clickableRow(
-                                "Sign In Method",
+                                L10n.Settings.signInMethod,
                                 firebaseService.signInMethod.displayName
                             )
                         }
                         .buttonStyle(.plain)
                         
                         if let user = firebaseService.currentUser {
-                            // Subscription - 可點擊
                             Button {
                                 activeSheet = .subscription
                             } label: {
                                 clickableRow(
-                                    "Subscription",
+                                    L10n.Settings.subscription,
                                     user.subscriptionTier == .none
-                                        ? "Free"
+                                        ? L10n.Common.free
                                         : user.subscriptionTier.rawValue.capitalized
                                 )
                             }
                             .buttonStyle(.plain)
-                            
-                            // 根据新配额系统，不显示具体次数
-                            // 只显示订阅状态
                         }
                     } header: {
-                        Text("Account")
+                        Text(L10n.Settings.account)
                     }
                     .listRowBackground(Color.gray.opacity(0.12))
                     
                     // MARK: - Storage Section
                     Section {
                         Button {
-                            selectedTab = 1  // ✅ 切换到 Gallery tab
+                            selectedTab = 1
                         } label: {
                             HStack {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text("Offline Library")
+                                    Text(L10n.Settings.offlineLibrary)
                                         .foregroundColor(.white)
-                                    Text("\(LibraryService.shared.getLocalSongCount()) songs saved on this device")
+                                    Text(String(format: L10n.Settings.localSongsCountFormat, LibraryService.shared.getLocalSongCount()))
                                         .font(.caption)
                                         .foregroundColor(.gray)
                                 }
@@ -104,9 +124,9 @@ struct SettingsView: View {
                         }
                         .buttonStyle(.plain)
                     } header: {
-                        Text("Storage")
+                        Text(L10n.Settings.storage)
                     } footer: {
-                        Text("I've kept these melodies close to you for offline moments.")
+                        Text(L10n.Settings.storageFooter)
                     }
                     .listRowBackground(Color.gray.opacity(0.12))
                     
@@ -116,7 +136,7 @@ struct SettingsView: View {
                             activeSheet = .privacyPolicy
                         } label: {
                             HStack {
-                                Text("Privacy Policy")
+                                Text(L10n.Settings.privacyPolicy)
                                 Spacer()
                                 Image(systemName: "chevron.right")
                                     .font(.system(size: 12, weight: .medium))
@@ -129,7 +149,7 @@ struct SettingsView: View {
                             activeSheet = .termsOfService
                         } label: {
                             HStack {
-                                Text("Terms of Service")
+                                Text(L10n.Settings.termsOfService)
                                 Spacer()
                                 Image(systemName: "chevron.right")
                                     .font(.system(size: 12, weight: .medium))
@@ -138,9 +158,9 @@ struct SettingsView: View {
                         }
                         .buttonStyle(.plain)
                     } header: {
-                        Text("Legal")
+                        Text(L10n.Settings.legal)
                     } footer: {
-                        Text("Review our privacy policy and terms of service.")
+                        Text(L10n.Settings.legalFooter)
                     }
                     .listRowBackground(Color.gray.opacity(0.12))
                     
@@ -151,18 +171,18 @@ struct SettingsView: View {
                         } label: {
                             centerRow(
                                 isLoading: isDeleting,
-                                title: "Delete Account"
+                                title: L10n.Settings.deleteAccount
                             )
                         }
                         .buttonStyle(.plain)
                         .disabled(isDeleting)
                     } header: {
-                        Text("Danger Zone")
+                        Text(L10n.Settings.dangerZone)
                     } footer: {
                         if firebaseService.isAnonymousUser {
-                            Text("Guest accounts are temporary. Deleting will permanently remove this session and all data.")
+                            Text(L10n.Settings.dangerZoneFooterGuest)
                         } else {
-                            Text("This action permanently deletes your account and all associated data. This cannot be undone.")
+                            Text(L10n.Settings.dangerZoneFooterSignedIn)
                         }
                     }
                     .listRowBackground(Color.red.opacity(0.25))
@@ -170,7 +190,7 @@ struct SettingsView: View {
                 .scrollContentBackground(.hidden)
                 .foregroundColor(.white)
             }
-            .navigationTitle("Settings")
+            .navigationTitle(L10n.Settings.title)
             .navigationBarTitleDisplayMode(.large)
             
             // MARK: - Unified Sheet (統一管理)
@@ -188,7 +208,7 @@ struct SettingsView: View {
                 case .usage:
                     // 根据新配额系统，不显示具体次数
                     // 可以显示订阅状态或移除这个 sheet
-                    Text("Usage information is managed automatically.")
+                    Text(L10n.Settings.usageInfoManaged)
                         .padding()
                 case .privacyPolicy:
                     PrivacyPolicyView()
@@ -198,22 +218,22 @@ struct SettingsView: View {
             }
             
             // MARK: - Delete Alert
-            .alert("Delete Account", isPresented: $showDeleteConfirm) {
-                Button("Cancel", role: .cancel) {}
-                Button("Delete", role: .destructive) {
+            .alert(L10n.Settings.deleteAccount, isPresented: $showDeleteConfirm) {
+                Button(L10n.Common.cancel, role: .cancel) {}
+                Button(L10n.Common.delete, role: .destructive) {
                     Task { await deleteAccount() }
                 }
             } message: {
                 if firebaseService.isAnonymousUser {
-                    Text("This will permanently delete your guest account and all data. This cannot be undone.")
+                    Text(L10n.Settings.deleteConfirmGuest)
                 } else {
-                    Text("This action permanently deletes your account and all associated data. This cannot be undone.")
+                    Text(L10n.Settings.deleteConfirmSignedIn)
                 }
             }
             
             // MARK: - Success Alert
-            .alert("Success", isPresented: $showSuccess) {
-                Button("OK") {
+            .alert(L10n.Common.success, isPresented: $showSuccess) {
+                Button(L10n.Common.ok) {
                     successMessage = nil
                 }
             } message: {
@@ -223,15 +243,15 @@ struct SettingsView: View {
             }
             
             // MARK: - Error Alert
-            .alert("Error", isPresented: $showError) {
-                Button("OK") {
+            .alert(L10n.Common.error, isPresented: $showError) {
+                Button(L10n.Common.ok) {
                     errorMessage = nil
                 }
             } message: {
                 if let error = errorMessage {
                     Text(error)
                 } else {
-                    Text("Unknown error")
+                    Text(L10n.Common.unknownError)
                 }
             }
         }
@@ -275,18 +295,18 @@ struct SettingsView: View {
         
         do {
             try await firebaseService.deleteAccount()
-            successMessage = "Your account has been deleted."
+            successMessage = L10n.Settings.accountDeletedSuccess
             showSuccess = true
         } catch let error as AccountDeletionError {
             if case .notFound = error {
-                successMessage = "Your account has been deleted."
+                successMessage = L10n.Settings.accountDeletedSuccess
                 showSuccess = true
                 return
             }
-            errorMessage = "Failed to delete account. Please try again."
+            errorMessage = L10n.Settings.deleteAccountFailed
             showError = true
         } catch {
-            errorMessage = "Failed to delete account. Please try again."
+            errorMessage = L10n.Settings.deleteAccountFailed
             showError = true
             Logger.error(error, category: "SettingsView")
         }
@@ -313,12 +333,12 @@ struct SignInInfoSheet: View {
                             .font(.system(size: 48))
                             .foregroundColor(.white)
                         
-                        Text(isAnonymous ? "Guest Account" : "Signed In")
+                        Text(isAnonymous ? L10n.SignInSheet.guestAccount : L10n.SignInSheet.signedIn)
                             .font(.title2)
                             .fontWeight(.semibold)
                             .foregroundColor(.white)
                         
-                        Text("Sign In Method: \(signInMethod.displayName)")
+                        Text(String(format: L10n.SignInSheet.methodFormat, signInMethod.displayName))
                             .font(.subheadline)
                             .foregroundColor(.gray)
                     }
@@ -327,14 +347,14 @@ struct SignInInfoSheet: View {
                     if isAnonymous {
                         // Guest Account Info
                         VStack(alignment: .leading, spacing: 16) {
-                            Text("About Guest Accounts")
+                            Text(L10n.SignInSheet.guestAboutTitle)
                                 .font(.headline)
                                 .foregroundColor(.white)
                             
                             VStack(alignment: .leading, spacing: 12) {
-                                infoRow("Your creations are stored locally")
-                                infoRow("Guest accounts are temporary")
-                                infoRow("Data may be lost if you delete the app")
+                                infoRow(L10n.SignInSheet.guestStoredLocally)
+                                infoRow(L10n.SignInSheet.guestTemporary)
+                                infoRow(L10n.SignInSheet.guestDataMayBeLost)
                             }
                         }
                         .padding()
@@ -343,7 +363,7 @@ struct SignInInfoSheet: View {
                         
                         // Upgrade CTA
                         VStack(spacing: 12) {
-                            Text("Sign in with Apple to securely save your creations")
+                            Text(L10n.SignInSheet.guestUpgradePrompt)
                                 .font(.subheadline)
                                 .foregroundColor(.gray)
                                 .multilineTextAlignment(.center)
@@ -360,7 +380,7 @@ struct SignInInfoSheet: View {
                             } label: {
                                 HStack {
                                     Image(systemName: "apple.logo")
-                                    Text("Continue with Apple")
+                                    Text(L10n.SignInSheet.continueWithApple)
                                 }
                                 .font(.system(size: 17, weight: .semibold))
                                 .foregroundColor(.white)
@@ -373,11 +393,11 @@ struct SignInInfoSheet: View {
                     } else {
                         // Signed In Info
                         VStack(alignment: .leading, spacing: 12) {
-                            Text("Your account is securely signed in with \(signInMethod.displayName).")
+                            Text(String(format: L10n.SignInSheet.signedInSecurelyFormat, signInMethod.displayName))
                                 .font(.body)
                                 .foregroundColor(.gray)
                             
-                            Text("Your creations are synced and saved to your account.")
+                            Text(L10n.SignInSheet.creationsSynced)
                                 .font(.body)
                                 .foregroundColor(.gray)
                         }
@@ -390,11 +410,11 @@ struct SignInInfoSheet: View {
                 }
                 .padding(.horizontal, 24)
             }
-            .navigationTitle("Account")
+            .navigationTitle(L10n.SignInSheet.accountTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("Done") {
+                    Button(L10n.SignInSheet.done) {
                         dismiss()
                     }
                 }
@@ -431,17 +451,17 @@ struct SubscriptionSheet: View {
         if subscriptionTier == .none {
             // Free 用户：5首终身额度
             return [
-                ("5 starter melodies to begin your journey", nil),
-                ("High-quality AI music generation", nil),
-                ("All core features", nil)
+                (L10n.Subscription.freeFeature1, nil),
+                (L10n.Subscription.freeFeature2, nil),
+                (L10n.Subscription.freeFeature3, nil)
             ]
         } else {
             // Pro 用户：5首每天
             return [
-                ("5 premium creations per day", "All subscription plans"),
-                ("High-quality AI music generation", nil),
-                ("Priority processing", nil),
-                ("All advanced features", nil)
+                (L10n.Subscription.proFeature1, L10n.Subscription.proFeature1Subtitle),
+                (L10n.Subscription.proFeature2, nil),
+                (L10n.Subscription.proFeature3, nil),
+                (L10n.Subscription.proFeature4, nil)
             ]
         }
     }
@@ -459,7 +479,7 @@ struct SubscriptionSheet: View {
                                 .font(.system(size: 48))
                                 .foregroundColor(subscriptionTier == .none ? .gray : .yellow)
                             
-                            Text(subscriptionTier == .none ? "Free Plan" : "Pro Plan")
+                            Text(subscriptionTier == .none ? L10n.Subscription.currentPlanFree : L10n.Subscription.currentPlanPro)
                                 .font(.title2)
                                 .fontWeight(.semibold)
                                 .foregroundColor(.white)
@@ -468,7 +488,7 @@ struct SubscriptionSheet: View {
                         
                         // Features - ✅ 使用动态列表
                         VStack(alignment: .leading, spacing: 16) {
-                            Text("Lyra Pro Benefits")
+                            Text(L10n.Subscription.benefitsTitle)
                                 .font(.headline)
                                 .foregroundColor(.white)
                             
@@ -493,12 +513,12 @@ struct SubscriptionSheet: View {
                     .padding(.horizontal, 24)
                 }
             }
-            .navigationTitle("Subscription")
+            .navigationTitle(L10n.Subscription.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 // ✅ Restore Purchase 放在右上角
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("Restore") {
+                    Button(L10n.Subscription.restore) {
                         Task {
                             await subscriptionViewModel.restorePurchases()
                         }
@@ -507,29 +527,29 @@ struct SubscriptionSheet: View {
                 }
                 
                 ToolbarItem(placement: .navigationBarLeading) {
-                    Button("Done") {
+                    Button(L10n.Subscription.done) {
                         dismiss()
                     }
                 }
             }
-            .alert("Purchase Successful", isPresented: $subscriptionViewModel.showPurchaseSuccess) {
-                Button("OK") {
+            .alert(L10n.Subscription.purchaseSuccessTitle, isPresented: $subscriptionViewModel.showPurchaseSuccess) {
+                Button(L10n.Common.ok) {
                     dismiss()
                 }
             } message: {
-                Text("Your subscription is now active. Enjoy unlimited creations!")
+                Text(L10n.Subscription.purchaseSuccessMessage)
             }
-            .alert("Purchase Failed", isPresented: $subscriptionViewModel.showPurchaseError) {
-                Button("OK") { }
+            .alert(L10n.Subscription.purchaseFailedTitle, isPresented: $subscriptionViewModel.showPurchaseError) {
+                Button(L10n.Common.ok) { }
             } message: {
-                Text(subscriptionViewModel.purchaseError ?? "Please try again.")
+                Text(subscriptionViewModel.purchaseError ?? L10n.Subscription.purchaseFailedDefaultMessage)
             }
-            .alert("Restore Successful", isPresented: $subscriptionViewModel.showRestoreSuccess) {
-                Button("OK") {
+            .alert(L10n.Subscription.restoreSuccessTitle, isPresented: $subscriptionViewModel.showRestoreSuccess) {
+                Button(L10n.Common.ok) {
                     dismiss()
                 }
             } message: {
-                Text("Your purchases have been restored.")
+                Text(L10n.Subscription.restoreSuccessMessage)
             }
         }
         .presentationDetents([.large])
@@ -553,7 +573,7 @@ struct SubscriptionSheet: View {
     // ✅ 法律链接视图
     private var legalLinksView: some View {
         VStack(spacing: 8) {
-            Text("By subscribing, you agree to our")
+            Text(L10n.Subscription.legalIntro)
                 .font(.system(size: 10))
                 .foregroundColor(.gray.opacity(0.6))
             
@@ -561,7 +581,7 @@ struct SubscriptionSheet: View {
                 Button {
                     activeLegalSheet = .privacyPolicy
                 } label: {
-                    Text("Privacy Policy")
+                    Text(L10n.Subscription.legalPrivacy)
                         .font(.system(size: 10))
                         .foregroundColor(.blue.opacity(0.7))
                 }
@@ -573,7 +593,7 @@ struct SubscriptionSheet: View {
                 Button {
                     activeLegalSheet = .termsOfService
                 } label: {
-                    Text("Terms of Use")
+                    Text(L10n.Subscription.legalTermsOfUse)
                         .font(.system(size: 10))
                         .foregroundColor(.blue.opacity(0.7))
                 }
@@ -583,12 +603,12 @@ struct SubscriptionSheet: View {
                     .foregroundColor(.gray.opacity(0.4))
                 
                 // ✅ Apple EULA 链接（打开网页）
-                Link("EULA", destination: URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!)
+                Link(L10n.Subscription.legalEula, destination: URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!)
                     .font(.system(size: 10))
                     .foregroundColor(.blue.opacity(0.7))
             }
             
-            Text("Subscriptions auto-renew unless cancelled. Cancel anytime in Settings.")
+            Text(L10n.Subscription.legalAutoRenew)
                 .font(.system(size: 9))
                 .foregroundColor(.gray.opacity(0.5))
                 .multilineTextAlignment(.center)
@@ -626,7 +646,7 @@ struct SubscriptionSheet: View {
             } else {
                 // Already subscribed
                 VStack(spacing: 12) {
-                    Text("You're subscribed to \(subscriptionTier.rawValue.capitalized) Plan")
+                    Text(String(format: L10n.Subscription.alreadySubscribedFormat, subscriptionTier.rawValue.capitalized))
                         .font(.subheadline)
                         .foregroundColor(.gray)
                         .multilineTextAlignment(.center)
@@ -659,9 +679,9 @@ struct SubscriptionSheet: View {
     // ✅ 从 Package 创建订阅卡片（动态价格）
     private func subscriptionPlanCardFromPackage(package: Package) -> some View {
         let price = package.storeProduct.localizedPriceString
-        let period = package.packageType == .weekly ? "per week" :
-                     package.packageType == .monthly ? "per month" :
-                     package.packageType == .annual ? "per year" : ""
+        let period = package.packageType == .weekly ? L10n.Subscription.periodPerWeek :
+                     package.packageType == .monthly ? L10n.Subscription.periodPerMonth :
+                     package.packageType == .annual ? L10n.Subscription.periodPerYear : ""
         
         let isYearly = package.packageType == .annual
         let isPopular = package.packageType == .monthly
@@ -675,13 +695,13 @@ struct SubscriptionSheet: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 8) {
-                            Text(packageTitle(package.packageType))
+                                Text(packageTitle(package.packageType))
                                 .font(.system(size: 18, weight: .semibold))
                                 .foregroundColor(.white)
                             
                             // ✅ Yearly 显示 "Best Value" 标签
                             if isYearly {
-                                Text("BEST VALUE")
+                                Text(L10n.Subscription.badgeBestValue)
                                     .font(.system(size: 10, weight: .bold))
                                     .foregroundColor(.white)
                                     .padding(.horizontal, 8)
@@ -691,7 +711,7 @@ struct SubscriptionSheet: View {
                             }
                             
                             if isPopular && !isYearly {
-                                Text("POPULAR")
+                                Text(L10n.Subscription.badgePopular)
                                     .font(.system(size: 10, weight: .bold))
                                     .foregroundColor(.white)
                                     .padding(.horizontal, 8)
@@ -735,10 +755,10 @@ struct SubscriptionSheet: View {
     
     private func packageTitle(_ type: PackageType) -> String {
         switch type {
-        case .weekly: return "Weekly"
-        case .monthly: return "Monthly"
-        case .annual: return "Yearly"
-        default: return "Subscription"
+        case .weekly: return L10n.Subscription.packageWeekly
+        case .monthly: return L10n.Subscription.packageMonthly
+        case .annual: return L10n.Subscription.packageYearly
+        default: return L10n.Subscription.packageGeneric
         }
     }
     
@@ -746,27 +766,27 @@ struct SubscriptionSheet: View {
     private var fallbackSubscriptionPlans: some View {
         VStack(spacing: 16) {
             subscriptionPlanCard(
-                title: "Weekly",
+                title: L10n.Subscription.packageWeekly,
                 price: "$4.99",
-                period: "per week",
+                period: L10n.Subscription.periodPerWeek,
                 tier: .weekly
             )
             
             subscriptionPlanCard(
-                title: "Monthly",
+                title: L10n.Subscription.packageMonthly,
                 price: "$9.99",
-                period: "per month",
+                period: L10n.Subscription.periodPerMonth,
                 tier: .monthly,
                 isPopular: true
             )
             
             subscriptionPlanCard(
-                title: "Yearly",
+                title: L10n.Subscription.packageYearly,
                 price: "$79.99",
-                period: "per year",
+                period: L10n.Subscription.periodPerYear,
                 tier: .yearly,
                 isBestValue: true,
-                savings: "Save $40/year"
+                savings: L10n.Subscription.savingsYearly
             )
         }
     }
@@ -814,7 +834,7 @@ struct SubscriptionSheet: View {
                                 .foregroundColor(.white)
                             
                             if isBestValue {
-                                Text("BEST VALUE")
+                Text(L10n.Subscription.badgeBestValue)
                                     .font(.system(size: 10, weight: .bold))
                                     .foregroundColor(.white)
                                     .padding(.horizontal, 8)
@@ -822,7 +842,7 @@ struct SubscriptionSheet: View {
                                     .background(Color.orange)
                                     .cornerRadius(4)
                             } else if isPopular {
-                                Text("POPULAR")
+                Text(L10n.Subscription.badgePopular)
                                     .font(.system(size: 10, weight: .bold))
                                     .foregroundColor(.white)
                                     .padding(.horizontal, 8)
@@ -914,7 +934,7 @@ final class SubscriptionViewModel {
         let offerings = currentOfferings ?? RevenueCatService.shared.currentOfferings
         guard let offerings = offerings,
               let currentOffering = offerings.current else {
-            purchaseError = "Subscription offerings not available. Please try again."
+            purchaseError = L10n.Subscription.offeringsUnavailable
             showPurchaseError = true
             return
         }
@@ -961,7 +981,7 @@ final class SubscriptionViewModel {
         }
         
         guard let selectedPackage = package else {
-            purchaseError = "Subscription package not found. Please try again."
+            purchaseError = L10n.Subscription.packageNotFound
             showPurchaseError = true
             return
         }

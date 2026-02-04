@@ -5,12 +5,12 @@ struct HintCarouselView: View {
     @State private var opacity: Double = 0
     
     private let hints: [String] = [
-        "Tell me about a memory you never want to forget...",
-        "A one-of-a-kind melody, exclusively for you",
-        "I'll compose a song that exists nowhere else in the world",
-        "How are you feeling tonight, really?",
-        "Want to send a song to a friend?",
-        "What's making you smile today?"
+        L10n.Hints.hint1,
+        L10n.Hints.hint2,
+        L10n.Hints.hint3,
+        L10n.Hints.hint4,
+        L10n.Hints.hint5,
+        L10n.Hints.hint6,
     ]
     
     var body: some View {

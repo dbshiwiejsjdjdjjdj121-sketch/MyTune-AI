@@ -154,12 +154,12 @@ struct LyraRestingView: View {
                 
                 // ✅ 第一人称文案
                 VStack(spacing: 16) {
-                    Text("Lyra is resting.")
+                    Text(L10n.Resting.title)
                         .font(.system(size: 28, weight: .semibold))
                         .foregroundColor(.white.opacity(0.95))
                         .multilineTextAlignment(.center)
                     
-                    Text("I've shared 5 melodies with you today. Let's let these songs sink in, and I'll be ready to hear your heart again tomorrow.")
+                    Text(L10n.Resting.subtitle)
                         .font(.system(size: 16, weight: .regular))
                         .foregroundColor(.white.opacity(0.7))
                         .multilineTextAlignment(.center)
@@ -175,7 +175,7 @@ struct LyraRestingView: View {
                     HStack(spacing: 10) {
                         Image(systemName: "music.note.list")
                             .font(.system(size: 18, weight: .medium))
-                        Text("Listen to our memories")
+                        Text(L10n.Resting.button)
                             .font(.system(size: 17, weight: .semibold))
                     }
                     .foregroundColor(.white)

@@ -42,10 +42,10 @@ struct LyricsCardView: View {
                     }
                     
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(song.title ?? "A New Soulful Melody")
+                        Text(song.title ?? L10n.Common.defaultSongTitle)
                             .font(.system(size: 13, weight: .medium))
                             .foregroundColor(.white.opacity(0.5))
-                        Text("Now Playing")
+                        Text(L10n.Common.nowPlaying)
                             .font(.system(size: 11, weight: .regular))
                             .foregroundColor(.white.opacity(0.5))
                     }
@@ -91,10 +91,10 @@ struct LyricsCardView: View {
                             // 歌曲标题
                             HStack {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(song.title ?? "A New Soulful Melody")
+                                    Text(song.title ?? L10n.Common.defaultSongTitle)
                                         .font(.system(size: 20, weight: .bold))
                                         .foregroundColor(.white)
-                                    Text("Now Playing")
+                                    Text(L10n.Common.nowPlaying)
                                         .font(.system(size: 14, weight: .regular))
                                         .foregroundColor(.white.opacity(0.6))
                                 }
@@ -173,7 +173,7 @@ struct LyricsCardView: View {
         .padding(.horizontal, 16)
         .padding(.bottom, 12)  // ✅ 增加与 Tab Bar 的间距
         .gesture(
-            DragGesture()
+            DragGesture(minimumDistance: 20)  // 短按不当作拖拽，让箭头按钮能收到点击
                 .onChanged { value in
                     if value.translation.height < 0 {
                         offset = value.translation.height

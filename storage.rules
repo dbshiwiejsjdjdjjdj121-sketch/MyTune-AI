@@ -1,0 +1,16 @@
+rules_version = '2';
+// 与 Firestore 一致：仅允许已登录用户访问自己的路径；生成文件仅读，上传路径可读写。
+// 后台通过 Admin SDK 写入 generated/，不受此规则限制；播放优先使用 getSongSignedUrl 返回的 signed URL。
+service firebase.storage {
+  match /b/{bucket}/o {
+    // 用户上传的原始音频：仅本人可读写
+    match /uploads/{userId}/{allPaths=**} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+    // 生成的歌曲文件：仅本人可读；写仅由 Cloud Functions（Admin）完成
+    match /generated/{userId}/{allPaths=**} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+      allow write: if false;
+    }
+  }
+}

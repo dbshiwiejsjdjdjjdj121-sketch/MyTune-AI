@@ -7,15 +7,20 @@ service cloud.firestore {
       allow read, write: if request.auth != null && request.auth.uid == userId;
     }
 
-    // Songs collection: Users can only create/read their own songs
+    // Songs collection: Users can only create/read/update their own songs
     match /songs/{songId} {
       // Create: Users can only create songs with their own userId
       allow create: if request.auth != null
         && request.resource.data.userId == request.auth.uid;
 
-      // Read/Update: Users can only access their own songs
-      allow read, update: if request.auth != null
+      // Read: only own documents
+      allow read: if request.auth != null
         && resource.data.userId == request.auth.uid;
+
+      // Update: only own documents; forbid changing userId (schema protection)
+      allow update: if request.auth != null
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == resource.data.userId;
 
       // Delete: Not allowed from client (handled by Cloud Function)
       allow delete: if false;

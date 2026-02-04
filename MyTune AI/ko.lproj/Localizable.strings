@@ -1,0 +1,234 @@
+/* Settings */
+"settings.title" = "설정";
+"settings.account" = "계정";
+"settings.signInMethod" = "로그인 방법";
+"settings.subscription" = "구독";
+"settings.storage" = "저장 공간";
+"settings.offlineLibrary" = "오프라인 보관함";
+"settings.storageFooter" = "오프라인에서도 들을 수 있도록 이 멜로디들을 가까이 두었어요.";
+"settings.legal" = "법적 고지";
+"settings.privacyPolicy" = "개인정보 처리방침";
+"settings.termsOfService" = "이용약관";
+"settings.legalFooter" = "개인정보 처리방침과 이용약관을 확인하세요.";
+"settings.dangerZone" = "위험 구역";
+"settings.deleteAccount" = "계정 삭제";
+"settings.dangerZoneFooterGuest" = "게스트 계정은 임시입니다. 삭제하면 이 세션과 모든 데이터가 영구적으로 삭제됩니다.";
+"settings.dangerZoneFooterSignedIn" = "이 작업은 계정과 관련 데이터를 영구적으로 삭제하며, 되돌릴 수 없습니다.";
+"settings.language" = "언어";
+
+/* Tab bar */
+"tab.listen" = "듣기";
+"tab.gallery" = "갤러리";
+"tab.settings" = "설정";
+
+/* Common */
+"common.free" = "무료";
+"common.ok" = "확인";
+"common.cancel" = "취소";
+
+/* Home */
+"home.greetingLateNight" = "밤늦은 생각? 나는 라이라야, 다 말해봐.";
+"home.greetingMorning" = "좋은 아침. 나는 라이라야.";
+"home.greetingAfternoon" = "안녕. 나는 라이라야.";
+"home.greetingEvening" = "좋은 저녁. 나는 라이라야.";
+"home.greetingLateNightAlt" = "밤늦게? 여기 있어, 듣고 있어.";
+"home.promptShare" = "이야기를 들려줘. 사랑하는 사람을 위해 노래를 쓰자.";
+"home.secondsRemaining" = "초 남음";
+"home.freeSongsUsed" = "무료 곡을 모두 사용했어요";
+"home.subscribeToContinue" = "계속하려면 구독하세요";
+"home.needToKnowYou" = "먼저 당신을 알고 싶어요";
+"home.subscribeToPro" = "Pro 구독";
+"home.gettingReady" = "준비 중이에요...";
+"home.listeningHere" = "여기 있어요, 듣고 있어요";
+"home.tapToShare" = "말할 준비가 되면 탭하세요";
+"home.quotaFormat" = "오늘 %d / %d";
+"home.alertErrorTitle" = "문제가 발생했어요";
+"home.alertSuccessTitle" = "말을 들었어요";
+"home.alertSuccessMessage" = "지금 노래를 만들고 있어요. 곧 완성될 거예요.";
+"home.alertPermissionTitle" = "당신의 목소리를 들어야 해요";
+"home.alertOpenSettings" = "설정 열기";
+"home.alertPermissionMessage" = "설정에서 마이크 접근을 허용해 주세요.";
+"home.uploadingReceiving" = "말을 받는 중...";
+"home.disabledReasonNeedToKnowYou" = "먼저 당신을 알아야 해요";
+"home.disabledReasonSubscription" = "구독이 필요해요";
+"home.errorLimitToday" = "오늘 한도에 도달했어요. 내일 다시 할게요.";
+"home.errorSignInRequired" = "먼저 로그인해 주세요.";
+"home.errorFreeSongsUsed" = "무료 곡을 모두 사용했어요. 구독해 주세요.";
+"home.errorLimitRest" = "한도에 도달했어요. 잠시 쉴게요.";
+"home.errorUpgradePro" = "구독이 필요해요. Pro로 업그레이드해 주세요.";
+"home.errorGenericRetry" = "문제가 생겼어요. 잠시 후 다시 시도해 주세요.";
+"home.errorConnection" = "연결에 문제가 있어요. 인터넷을 확인해 주세요.";
+"home.errorSongFailed" = "이번에는 곡을 완성하지 못했어요. 다시 시도해 주세요.";
+"home.errorLoadSongData" = "곡 데이터를 불러올 수 없어요. 다시 시도해 주세요.";
+"home.errorLoadSong" = "곡을 불러올 수 없어요. 다시 시도해 주세요.";
+
+/* Library */
+"library.loadingMessage" = "공유한 멜로디를 기억하고 있어요...";
+"library.emptyTitle" = "무대가 조용해요.";
+"library.emptySubtitle" = "마음속 이야기를 들려줘. 노래로 돌려줄게.";
+"library.connectionIssue" = "연결 문제";
+"library.unableToConnect" = "연결할 수 없음";
+"library.localFallbackMessage" = "지금은 연결이 안 되지만, 좋아하는 곡은 여기 보관해 뒀어요.";
+"library.ourGallery" = "갤러리";
+"library.errorConnection" = "연결에 문제가 있어요. 인터넷을 확인해 주세요.";
+"library.errorRemoveSong" = "지금은 그 곡을 삭제할 수 없어요. 잠시 후 다시 시도해 주세요.";
+"library.playbackErrorConnection" = "연결에 문제가 있어요. 인터넷을 확인해 주세요.";
+"library.playbackErrorReachMelody" = "지금은 재생할 수 없어요. 잠시 후 다시 시도해 주세요.";
+"library.playbackErrorNetworkUnavailable" = "네트워크를 사용할 수 없어요. 곡을 먼저 다운로드하거나 인터넷을 확인해 주세요.";
+"library.playbackErrorDownloadFailedFormat" = "다운로드 실패: %@. 네트워크를 확인한 후 다시 시도해 주세요.";
+
+/* Common (extra) */
+"common.appName" = "Hello Lyra";
+"common.delete" = "삭제";
+"common.success" = "성공";
+"common.error" = "오류";
+"common.unknownError" = "알 수 없는 오류";
+"common.defaultSongTitle" = "새로운 소울풀 멜로디";
+"common.nowPlaying" = "재생 중";
+"common.secondsShort" = "초";
+"common.openInBrowser" = "브라우저에서 열기";
+"common.shareSong" = "노래 공유";
+"common.shareOptionAudio" = "오디오(MP3)로 공유";
+"common.shareOptionVideo" = "동영상(MP4)으로 공유";
+"common.shareVideoPreparing" = "Lyra가 당신의 음악 편지를 봉인하고 있어요...";
+
+/* Settings (extra) */
+"settings.languageSystemDefault" = "시스템 기본값";
+"settings.localSongsCountFormat" = "이 기기에 %d곡 저장됨";
+"settings.usageInfoManaged" = "사용 정보는 자동으로 관리됩니다.";
+"settings.deleteConfirmGuest" = "게스트 계정과 모든 데이터가 영구적으로 삭제됩니다. 되돌릴 수 없습니다.";
+"settings.deleteConfirmSignedIn" = "계정과 관련 데이터가 영구적으로 삭제됩니다. 되돌릴 수 없습니다.";
+"settings.accountDeletedSuccess" = "계정이 삭제되었습니다.";
+"settings.deleteAccountFailed" = "계정 삭제에 실패했습니다. 다시 시도해 주세요.";
+
+/* Auth */
+"auth.tagline" = "당신의 마음을 듣고 노래로 돌려드릴게요.";
+"auth.continueWithGoogle" = "Google로 계속하기";
+"auth.continueAsGuest" = "게스트로 계속하기";
+
+/* Onboarding */
+"onboarding.title1" = "안녕하세요, Lyra예요.";
+"onboarding.subtitle1" = "모든 마음에는 노래가 있고, 모든 감정에는 멜로디가 있어요.";
+"onboarding.title2" = "당신의 음악 친구예요.";
+"onboarding.subtitle2" = "기쁨도, 고요함도, 무거움도 들려줘요. 나는 여기서 듣고, 노래로 답할게요.";
+"onboarding.title3" = "함께 당신의 사운드트랙을 만들어요.";
+"onboarding.subtitle3" = "탭해서 시작하세요.";
+"onboarding.buttonMeetLyra" = "Lyra 만나기";
+
+/* Composing */
+"composing.message1Title" = "당신의 마음을 듣고 있어요...";
+"composing.message1Subtitle" = "나눠준 모든 말을 이해하고 있어요.";
+"composing.message2Title" = "이야기를 멜로디로 엮고 있어요...";
+"composing.message2Subtitle" = "감정에 맞는 리듬을 찾고 있어요.";
+"composing.message3Title" = "Lyra가 작곡 중이에요...";
+"composing.message3Subtitle" = "한 음 한 음 정성껏 고르고 있어요.";
+"composing.message4Title" = "거의 다 됐어요...";
+"composing.message4Subtitle" = "당신의 노래가 완성되고 있어요.";
+"composing.message5Title" = "잠시만 더...";
+"composing.message5Subtitle" = "마지막 손질을 하고 있어요.";
+
+/* Hints */
+"hints.1" = "잊고 싶지 않은 기억을 들려줘...";
+"hints.2" = "오직 너만을 위한 특별한 멜로디";
+"hints.3" = "세상 어디에도 없는 노래를 만들어줄게";
+"hints.4" = "오늘 밤, 솔직히 어떤 기분이야?";
+"hints.5" = "친구에게 노래를 보내볼래?";
+"hints.6" = "오늘 너를 웃게 한 건 뭐야?";
+
+/* Resting */
+"resting.title" = "Lyra가 쉬고 있어요.";
+"resting.subtitle" = "오늘 5개의 멜로디를 함께했어요. 이 노래들을 음미하고, 내일 다시 마음을 들려줘.";
+"resting.button" = "우리의 추억 듣기";
+
+/* Player */
+"player.downloadingMessage" = "Lyra가 이 기억을 가져오고 있어요...";
+
+/* Song Card */
+"songCard.pendingMessage" = "당신의 말을 위한 멜로디를 찾고 있어요...";
+
+/* Sign In Sheet */
+"signInSheet.guestAccount" = "게스트 계정";
+"signInSheet.signedIn" = "로그인됨";
+"signInSheet.methodFormat" = "로그인 방법: %@";
+"signInSheet.guestAboutTitle" = "게스트 계정 안내";
+"signInSheet.guestStoredLocally" = "창작물은 기기에 저장됩니다";
+"signInSheet.guestTemporary" = "게스트 계정은 임시입니다";
+"signInSheet.guestDataMayBeLost" = "앱을 삭제하면 데이터가 사라질 수 있습니다";
+"signInSheet.guestUpgradePrompt" = "Apple로 로그인하여 안전하게 저장하세요";
+"signInSheet.continueWithApple" = "Apple로 계속하기";
+"signInSheet.signedInSecurelyFormat" = "%@로 안전하게 로그인되었습니다.";
+"signInSheet.creationsSynced" = "창작물이 계정에 동기화되어 저장됩니다.";
+"signInSheet.accountTitle" = "계정";
+"signInSheet.done" = "완료";
+
+/* Subscription */
+"subscription.title" = "구독";
+"subscription.restore" = "복원";
+"subscription.done" = "완료";
+"subscription.currentPlanFree" = "무료 플랜";
+"subscription.currentPlanPro" = "Pro 플랜";
+"subscription.benefitsTitle" = "Lyra Pro 혜택";
+"subscription.freeFeature1" = "여정을 시작하는 5곡의 스타터 멜로디";
+"subscription.freeFeature2" = "고품질 AI 음악 생성";
+"subscription.freeFeature3" = "모든 기본 기능";
+"subscription.proFeature1" = "하루 5곡의 프리미엄 생성";
+"subscription.proFeature1Subtitle" = "모든 구독 플랜";
+"subscription.proFeature2" = "고품질 AI 음악 생성";
+"subscription.proFeature3" = "우선 처리";
+"subscription.proFeature4" = "모든 고급 기능";
+"subscription.purchaseSuccessTitle" = "구매 완료";
+"subscription.purchaseSuccessMessage" = "구독이 활성화되었습니다. 무제한으로 만들어보세요!";
+"subscription.purchaseFailedTitle" = "구매 실패";
+"subscription.purchaseFailedDefaultMessage" = "다시 시도해 주세요.";
+"subscription.restoreSuccessTitle" = "복원 완료";
+"subscription.restoreSuccessMessage" = "구매 내역이 복원되었습니다.";
+"subscription.legalIntro" = "구독하면 다음에 동의하게 됩니다";
+"subscription.legalPrivacy" = "개인정보 처리방침";
+"subscription.legalTermsOfUse" = "이용 약관";
+"subscription.legalEula" = "EULA";
+"subscription.legalAutoRenew" = "구독은 자동 갱신됩니다. 설정에서 언제든 취소할 수 있습니다.";
+"subscription.alreadySubscribedFormat" = "%@ 플랜에 구독 중입니다";
+"subscription.packageWeekly" = "주간";
+"subscription.packageMonthly" = "월간";
+"subscription.packageYearly" = "연간";
+"subscription.packageGeneric" = "구독";
+"subscription.periodPerWeek" = "주당";
+"subscription.periodPerMonth" = "월당";
+"subscription.periodPerYear" = "연당";
+"subscription.badgeBestValue" = "최고의 가치";
+"subscription.badgePopular" = "인기";
+"subscription.savingsYearly" = "연간 $40 절약";
+"subscription.offeringsUnavailable" = "구독 옵션을 불러올 수 없습니다. 다시 시도해 주세요.";
+"subscription.packageNotFound" = "구독 패키지를 찾을 수 없습니다. 다시 시도해 주세요.";
+
+/* Privacy Policy */
+"privacy.title" = "개인정보 처리방침";
+"privacy.effectiveDate" = "시행일: 2026년 1월 22일";
+"privacy.section1Title" = "1. 수집하는 정보";
+"privacy.section1Content" = "- 음성 데이터: 핵심 서비스를 제공하기 위해 음성 고백의 녹음을 수집합니다. 이 데이터는 개인화된 음악을 생성하는 데 사용됩니다.\n\n- 계정 정보: Apple/Google 로그인으로 제공된 이름과 이메일 등 정보를 수집합니다.\n\n- 이용 데이터: 일일/평생 할당량 관리를 위해 생성한 곡 수를 추적합니다.\n\n- 기기 정보: 앱 성능 개선을 위해 기본 진단 정보를 수집할 수 있습니다.";
+"privacy.section2Title" = "2. 정보 사용 방법";
+"privacy.section2Content" = "- AI 파트너를 통해 맞춤 가사와 음악을 생성하기 위해.\n\n- Lyra의 \"기억\"을 유지하고 감정적 연속성을 제공하기 위해.\n\n- Pro 구독을 관리하고 사용 제한을 적용하기 위해.\n\n- 기술 지원을 제공하고 문의에 응답하기 위해.";
+"privacy.section3Title" = "3. 데이터 공유 및 제3자";
+"privacy.section3Content" = "데이터 처리를 위해 제3자 AI 서비스를 사용합니다:\n\n- Google Gemini: 오디오 분석 및 가사 생성.\n\n- Mureka API: 음악 합성.\n\n개인 데이터를 제3자에게 판매하지 않습니다. 파트너와 공유된 데이터는 콘텐츠 생성에만 사용됩니다.";
+"privacy.section4Title" = "4. 데이터 보관 및 삭제";
+"privacy.section4Content" = "- 녹음 및 생성된 곡은 Firebase에 안전하게 저장됩니다.\n\n- 앱 설정의 \"계정 삭제\" 버튼으로 언제든지 계정을 삭제할 수 있습니다. 삭제 시 개인 데이터, 음성 녹음, 생성된 곡이 서버에서 영구 삭제됩니다.";
+"privacy.section5Title" = "5. 아동의 개인정보";
+"privacy.section5Content" = "Hello Lyra는 13세 미만 아동을 대상으로 하지 않습니다. 아동의 데이터를 고의로 수집하지 않습니다.";
+"privacy.section6Title" = "6. 문의";
+"privacy.section6Content" = "이 개인정보 처리방침에 대한 문의는 다음으로 연락해 주세요:\n\nEmail: yiwangyuai1987@gmail.com";
+
+/* Terms of Service */
+"terms.title" = "서비스 이용약관 및 지원";
+"terms.effectiveDate" = "시행일: 2026년 1월 22일";
+"terms.section1Title" = "1. 서비스 설명";
+"terms.section1Content" = "Hello Lyra는 사용자 음성 입력을 기반으로 오리지널 음악을 만드는 AI 감정 동반자입니다. 생성형 AI 기술(Gemini, Mureka)을 사용합니다.";
+"terms.section2Title" = "2. 구독 및 결제";
+"terms.section2Content" = "- 요금제: 주간($4.99), 월간($9.99), 연간($79.99) 구독을 제공합니다.\n\n- 결제: 모든 결제는 Apple App Store를 통해 처리됩니다. 현재 기간 종료 24시간 전까지 취소하지 않으면 자동 갱신됩니다.\n\n- 환불: 환불 요청은 Apple Support로 문의해야 합니다.";
+"terms.section3Title" = "3. 사용 제한";
+"terms.section3Content" = "- 무료 사용자는 평생 5곡 생성이 가능합니다.\n\n- Pro 사용자는 서비스 안정성과 품질을 위해 하루 5곡으로 제한됩니다.";
+"terms.section4Title" = "4. 콘텐츠 소유권";
+"terms.section4Content" = "사용자는 제공한 음성 입력의 권리를 보유합니다. 생성된 음악은 별도 Pro 라이선스 조건이 없는 한 개인/비상업적 사용에 한합니다.";
+"terms.section5Title" = "5. 기술 지원";
+"terms.section5Content" = "다음과 같은 문제가 있을 경우:\n\n- 곡 생성 또는 재생\n- 구독 상태\n- 앱 충돌 또는 버그\n\n지원팀에 문의해 주세요. 48시간 이내 응답을 목표로 합니다.\n\n지원 연락처:\nEmail: yiwangyuai1987@gmail.com";
+"terms.section6Title" = "6. 면책 조항";
+"terms.section6Content" = "AI 기술은 예측 불가능할 수 있습니다. Hello Lyra는 생성된 곡이 기대에 부합하거나 기술적 결함이 없음을 보장하지 않습니다.";

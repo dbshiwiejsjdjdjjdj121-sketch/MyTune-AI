@@ -21,10 +21,11 @@ enum HomeViewState {
 // MARK: - Record Availability
 
 enum RecordAvailability: Equatable {
-    case disabled(reason: String)   // 不可點（未登錄）
-    case loading                     // 可點，但顯示 loading（數據加載中）
-    case available                   // 可錄製
-    case limitReached                // 達到上限
+    /// reason: localized message; isSubscriptionRequired: true = show subscribe CTA, false = show sign-in message
+    case disabled(reason: String, isSubscriptionRequired: Bool)
+    case loading
+    case available
+    case limitReached
 }
 
 // MARK: - Home View Model
@@ -59,6 +60,8 @@ final class HomeViewModel {
     
     // Song status listener
     private var songStatusListener: ListenerRegistration?
+    /// 已处理过的终态歌曲 ID（completed/failed），避免重复触发播放/下载等副作用
+    private var finalizedSongIds: Set<String> = []
     
     // MARK: - Player State Computed Properties
     
@@ -79,7 +82,7 @@ final class HomeViewModel {
     var recordAvailability: RecordAvailability {
         // 1. 必須已認證
         guard firebaseService.isAuthenticated else {
-            return .disabled(reason: "I need to know you first")
+            return .disabled(reason: L10n.Home.disabledReasonNeedToKnowYou, isSubscriptionRequired: false)
         }
         
         // 2. 如果 currentUser 為 nil，可能是 Firestore 還在加載
@@ -103,7 +106,7 @@ final class HomeViewModel {
             let used = user.freeQuotaUsed
             let limit = user.freeQuotaLimit
             if used >= limit {
-                return .disabled(reason: "I need your subscription to continue")
+                return .disabled(reason: L10n.Home.disabledReasonSubscription, isSubscriptionRequired: true)
             }
             return .available
         }
@@ -204,13 +207,13 @@ final class HomeViewModel {
     func handleRecordTap() async {
         // 1. 業務校驗
         switch recordAvailability {
-        case .disabled(let reason):
+        case .disabled(let reason, _):
             errorMessage = reason
             showError = true
             return
             
         case .limitReached:
-            errorMessage = "I've reached my limit for today. I'll be ready again tomorrow."
+            errorMessage = L10n.Home.errorLimitToday
             showError = true
             return
             
@@ -349,7 +352,7 @@ final class HomeViewModel {
     private func uploadAndGenerate(audioURL: URL) async {
         guard let uid = firebaseService.currentUID else {
             Logger.error("uploadAndGenerate: No UID found", category: "HomeViewModel")
-            errorMessage = "I need to know you first. Please sign in."
+            errorMessage = L10n.Home.errorSignInRequired
             showError = true
             reset()
             return
@@ -483,22 +486,21 @@ final class HomeViewModel {
                 
                 switch code {
                 case .resourceExhausted:
-                    // 检查是否是每日配额或免费配额超限
                     let errorDescription = error.localizedDescription.lowercased()
                     if errorDescription.contains("daily") {
-                        errorMessage = "I've reached my limit for today. I'll be ready again tomorrow."
+                        errorMessage = L10n.Home.errorLimitToday
                     } else if errorDescription.contains("free") || errorDescription.contains("all your free") {
-                        errorMessage = "You've used all your free songs. Please subscribe to continue."
+                        errorMessage = L10n.Home.errorFreeSongsUsed
                     } else {
-                        errorMessage = "I've reached my limit. Let me rest a moment."
+                        errorMessage = L10n.Home.errorLimitRest
                     }
                 case .permissionDenied:
-                    errorMessage = "I need your subscription to continue. Please upgrade to Pro."
+                    errorMessage = L10n.Home.errorUpgradePro
                 default:
-                    errorMessage = "Something went wrong. Let me try again in a moment."
+                    errorMessage = L10n.Home.errorGenericRetry
                 }
             } else {
-                errorMessage = "Something went wrong. Let me try again in a moment."
+                errorMessage = L10n.Home.errorGenericRetry
             }
             
             showError = true
@@ -572,8 +574,8 @@ final class HomeViewModel {
                 
                 // 显示错误提示
                 Task { @MainActor in
-                    self.state = .error("I'm having trouble connecting. Could you check your internet for me?")
-                    self.errorMessage = "I'm having trouble connecting. Could you check your internet for me?"
+                    self.state = .error(L10n.Home.errorConnection)
+                    self.errorMessage = L10n.Home.errorConnection
                     self.showError = true
                 }
                 return
@@ -611,6 +613,14 @@ final class HomeViewModel {
             
             switch status {
             case "completed":
+                if self.finalizedSongIds.contains(songId) {
+                    Logger.debug("observeSongStatus: completed already handled for \(songId), skipping", category: "HomeViewModel")
+                    return
+                }
+                self.finalizedSongIds.insert(songId)
+                self.songStatusListener?.remove()
+                self.songStatusListener = nil
+
                 Logger.info("Song generation completed: \(songId)", category: "HomeViewModel")
                 if let filePath = data["generatedAudioUrl"] as? String {
                     Logger.debug("Generated audio path: \(filePath)", category: "HomeViewModel")
@@ -667,7 +677,7 @@ final class HomeViewModel {
                     }
                 }
                 
-                // 生成成功（但不立即移除 listener，等待播放完成）
+                // 生成成功（listener 已在上面移除，避免重复触发）
                 Task { @MainActor in
                     Logger.info("Song ready for playback", category: "HomeViewModel")
                     self.state = .success
@@ -675,18 +685,22 @@ final class HomeViewModel {
                 }
                 
             case "failed":
+                if self.finalizedSongIds.contains(songId) {
+                    Logger.debug("observeSongStatus: failed already handled for \(songId), skipping", category: "HomeViewModel")
+                    return
+                }
+                self.finalizedSongIds.insert(songId)
+                self.songStatusListener?.remove()
+                self.songStatusListener = nil
+
                 Logger.error("Song generation failed: \(songId)", category: "HomeViewModel")
-                // ✅ 记录生成失败事件
                 let errorMsg = (data["error"] as? String) ?? "Unknown error"
                 AnalyticsService.shared.logSongGenerationFailed(songId: songId, error: errorMsg)
-                // 生成失败
                 Task { @MainActor in
                     Logger.debug("Updating UI state to .error", category: "HomeViewModel")
-                    self.state = .error("I couldn't finish your song this time. Let me try again.")
-                    self.errorMessage = "I couldn't finish your song this time. Let me try again."
+                    self.state = .error(L10n.Home.errorSongFailed)
+                    self.errorMessage = L10n.Home.errorSongFailed
                     self.showError = true
-                    self.songStatusListener?.remove()
-                    self.songStatusListener = nil
                     Logger.info("Error state updated, listener removed", category: "HomeViewModel")
                 }
                 
@@ -763,14 +777,14 @@ final class HomeViewModel {
                     Logger.warning("Failed to parse song data: \(songId)", category: "HomeViewModel")
                     await MainActor.run {
                         self.showError = true
-                        self.errorMessage = "Unable to load song data. Please try again."
+                        self.errorMessage = L10n.Home.errorLoadSongData
                     }
                 }
             } catch {
                 Logger.warning("Failed to load notification song: \(error.localizedDescription)", category: "HomeViewModel")
                 await MainActor.run {
                     self.showError = true
-                    self.errorMessage = "Unable to load the song. Please try again."
+                    self.errorMessage = L10n.Home.errorLoadSong
                 }
             }
         }

@@ -48,6 +48,8 @@
 	<array>
 		<string>audio</string>
 	</array>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Save your Lyra video to Photos so you can share or keep it.</string>
 	<key>NSUserTrackingUsageDescription</key>
 	<string>我们将使用此数据为您提供个性化广告，并优化您的用户体验。</string>
 	<key>SKAdNetworkItems</key>

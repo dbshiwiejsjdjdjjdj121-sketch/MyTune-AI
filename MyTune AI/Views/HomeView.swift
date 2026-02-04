@@ -21,20 +21,20 @@ struct HomeView: View {
         viewModel.currentPlayingSong != nil
     }
     
-    // ✅ 时间感知问候
+    // ✅ 时间感知问候（使用计算属性确保每次读取都从当前 bundle 取最新翻译）
     private var timeBasedGreeting: String {
         let hour = Calendar.current.component(.hour, from: Date())
         switch hour {
         case 0..<6:
-            return "Late night thoughts? I'm Lyra, tell me everything."
+            return L10n.Home.greetingLateNight
         case 6..<12:
-            return "Good morning. I'm Lyra."
+            return L10n.Home.greetingMorning
         case 12..<18:
-            return "Good afternoon. I'm Lyra."
+            return L10n.Home.greetingAfternoon
         case 18..<22:
-            return "Good evening. I'm Lyra."
+            return L10n.Home.greetingEvening
         default:
-            return "Late night? I'm here, listening."
+            return L10n.Home.greetingLateNightAlt
         }
     }
     
@@ -71,7 +71,7 @@ struct HomeView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                                 .padding(.horizontal, 40)
                             
-                            Text("Tell me a story, or let's write a song for someone you love.")
+                            Text(L10n.Home.promptShare)
                                 .font(.system(size: 16, weight: .medium))
                                 .foregroundColor(.gray.opacity(0.8))
                                 .multilineTextAlignment(.center)
@@ -107,26 +107,26 @@ struct HomeView: View {
                                 .foregroundColor(.white)
                                 .contentTransition(.numericText())
                             
-                            Text("seconds remaining")
+                            Text(L10n.Home.secondsRemaining)
                                 .font(.system(size: 14, weight: .medium))
                                 .foregroundColor(.gray)
                         }
                     } else {
                         // 根據錄製可用性狀態顯示不同信息
                         switch viewModel.recordAvailability {
-                        case .disabled(let reason):
+                        case .disabled(let reason, let isSubscriptionRequired):
                             VStack(spacing: 16) {
                                 VStack(spacing: 8) {
-                                    if reason.contains("subscription") {
-                                        Text("You've used all your free songs")
+                                    if isSubscriptionRequired {
+                                        Text(L10n.Home.freeSongsUsed)
                                             .font(.system(size: 20, weight: .semibold))
                                             .foregroundColor(.white)
                                         
-                                        Text("Subscribe to continue creating")
+                                        Text(L10n.Home.subscribeToContinue)
                                             .font(.system(size: 14))
                                             .foregroundColor(.gray)
                                     } else {
-                                        Text("I need to know you first")
+                                        Text(L10n.Home.needToKnowYou)
                                             .font(.system(size: 20, weight: .semibold))
                                             .foregroundColor(.white)
                                         
@@ -136,14 +136,13 @@ struct HomeView: View {
                                     }
                                 }
                                 
-                                // 如果是需要订阅的情况，显示订阅按钮
-                                if reason.contains("subscription") {
+                                if isSubscriptionRequired {
                                     Button {
                                         showSubscriptionSheet = true
                                     } label: {
                                         HStack {
                                             Image(systemName: "crown.fill")
-                                            Text("Subscribe to Pro")
+                                            Text(L10n.Home.subscribeToPro)
                                         }
                                         .font(.system(size: 17, weight: .semibold))
                                         .foregroundColor(.white)
@@ -167,7 +166,7 @@ struct HomeView: View {
                                     .tint(.white)
                                     .scaleEffect(1.2)
                                 
-                                Text("Getting ready for you...")
+                                Text(L10n.Home.gettingReady)
                                     .font(.system(size: 14, weight: .medium))
                                     .foregroundColor(.gray)
                             }
@@ -179,17 +178,17 @@ struct HomeView: View {
                             
                                case .available:
                                    VStack(spacing: 4) {
-                                       Text("I'm here, listening")
+                                       Text(L10n.Home.listeningHere)
                                            .font(.system(size: 24, weight: .semibold))
                                            .foregroundColor(.white)
                                        
-                                       Text("Tap when you're ready to share")
+                                       Text(L10n.Home.tapToShare)
                                            .font(.system(size: 14, weight: .medium))
                                            .foregroundColor(.gray)
                                        
                                        // ✅ 配额显示优化（更明显的格式）
                                        if let quotaInfo = viewModel.dailyQuotaInfo {
-                                           Text("\(quotaInfo.remaining) of \(quotaInfo.limit) today")
+                                           Text(String(format: L10n.Home.quotaFormat, quotaInfo.remaining, quotaInfo.limit))
                                                .font(.system(size: 13, weight: .medium))
                                                .foregroundColor(.white.opacity(0.6))
                                                .padding(.top, 6)
@@ -303,34 +302,34 @@ struct HomeView: View {
                 }
             }
             
-            // Error alert (using mutable state, not constant)
-            .alert("Something went wrong", isPresented: $viewModel.showError) {
-                Button("OK") {
+            // Error alert
+            .alert(L10n.Home.alertErrorTitle, isPresented: $viewModel.showError) {
+                Button(L10n.Common.ok) {
                     viewModel.reset()
                 }
             } message: {
                 Text(viewModel.errorMessage)
             }
             
-            // Success alert (using mutable state, not constant)
-            .alert("I've received your words", isPresented: $viewModel.showSuccess) {
-                Button("OK") {
+            // Success alert
+            .alert(L10n.Home.alertSuccessTitle, isPresented: $viewModel.showSuccess) {
+                Button(L10n.Common.ok) {
                     viewModel.reset()
                 }
             } message: {
-                Text("I'm working on your song now. It'll be ready soon.")
+                Text(L10n.Home.alertSuccessMessage)
             }
             
-            // Permission denied alert (符合 Apple HIG 最佳實踐)
-            .alert("I need to hear you", isPresented: $viewModel.showPermissionDeniedAlert) {
-                Button("Cancel", role: .cancel) {
+            // Permission denied alert
+            .alert(L10n.Home.alertPermissionTitle, isPresented: $viewModel.showPermissionDeniedAlert) {
+                Button(L10n.Common.cancel, role: .cancel) {
                     viewModel.reset()
                 }
-                Button("Open Settings") {
+                Button(L10n.Home.alertOpenSettings) {
                     viewModel.openSettings()
                 }
             } message: {
-                Text("Please allow me to access your microphone in Settings so I can listen to you.")
+                Text(L10n.Home.alertPermissionMessage)
             }
             // ✅ 监听推送通知点击
             .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("OpenSongFromNotification"))) { notification in
@@ -387,7 +386,7 @@ struct HomeView: View {
                     .tint(.white)
                     .scaleEffect(1.5)
                 
-                Text("I'm receiving your words...")
+                Text(L10n.Home.uploadingReceiving)
                     .font(.system(size: 16, weight: .medium))
                     .foregroundColor(.white)
             }

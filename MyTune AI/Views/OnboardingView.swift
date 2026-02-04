@@ -22,8 +22,8 @@ struct OnboardingView: View {
             TabView(selection: $currentPage) {
                 // 卡片 1：遇见 Lyra
                 OnboardingCard(
-                    title: "Hi, I'm Lyra.",
-                    subtitle: "I believe every heart has a song, and every feeling deserves a melody.",
+                    title: L10n.Onboarding.title1,
+                    subtitle: L10n.Onboarding.subtitle1,
                     orbColors: [.purple, .pink],
                     orbAnimation: .breathing
                 )
@@ -31,8 +31,8 @@ struct OnboardingView: View {
                 
                 // 卡片 2：我是你的树洞
                 OnboardingCard(
-                    title: "I'm your musical confidante.",
-                    subtitle: "Speak your heart—the joy, the quiet, the heavy. I'm here to listen, and I'll always sing back to you.",
+                    title: L10n.Onboarding.title2,
+                    subtitle: L10n.Onboarding.subtitle2,
                     orbColors: [.blue, .cyan],
                     orbAnimation: .gentle
                 )
@@ -40,8 +40,8 @@ struct OnboardingView: View {
                 
                 // 卡片 3：开启旅程
                 OnboardingCard(
-                    title: "Let's create your soundtrack. Together.",
-                    subtitle: "Tap to begin.",
+                    title: L10n.Onboarding.title3,
+                    subtitle: L10n.Onboarding.subtitle3,
                     orbColors: [.purple, .pink, .blue],
                     orbAnimation: .pulsing,
                     showButton: true,
@@ -133,7 +133,7 @@ struct OnboardingCard: View {
                 Button(action: {
                     onButtonTap?()
                 }) {
-                    Text("Meet Lyra")
+                    Text(L10n.Onboarding.buttonMeetLyra)
                         .font(.system(size: 18, weight: .semibold))
                         .foregroundColor(.white)
                         .frame(maxWidth: 200)

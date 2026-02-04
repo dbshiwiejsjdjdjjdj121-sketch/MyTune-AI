@@ -145,4 +145,32 @@ class ShareService {
             print("❌ Failed to copy file for sharing: \(error)")
         }
     }
+    
+    /// 分享为视频（MP4）：海报图 + 音频合成，调起系统分享；分享结束后删除临时文件
+    func shareSongAsVideo(song: Song, posterImage: UIImage, from viewController: UIViewController) async throws {
+        guard song.isDownloaded else {
+            print("⚠️ Song \(song.id) is not downloaded locally")
+            return
+        }
+        guard let audioURL = LibraryService.shared.getLocalSongURL(songId: song.id) else {
+            print("❌ Failed to get local audio URL for song \(song.id)")
+            return
+        }
+        
+        let mp4URL = try await ShareVideoGenerator.generate(posterImage: posterImage, audioURL: audioURL)
+        
+        let activityVC = UIActivityViewController(
+            activityItems: [mp4URL],
+            applicationActivities: nil
+        )
+        if let popover = activityVC.popoverPresentationController {
+            popover.sourceView = viewController.view
+            popover.sourceRect = CGRect(x: viewController.view.bounds.midX, y: viewController.view.bounds.midY, width: 0, height: 0)
+            popover.permittedArrowDirections = []
+        }
+        activityVC.completionWithItemsHandler = { _, _, _, _ in
+            try? FileManager.default.removeItem(at: mp4URL)
+        }
+        viewController.present(activityVC, animated: true)
+    }
 }

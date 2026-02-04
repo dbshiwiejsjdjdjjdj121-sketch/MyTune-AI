@@ -12,11 +12,11 @@ struct SupportTermsView: View {
                 VStack(alignment: .leading, spacing: 24) {
                     // Header
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Terms of Service & Support")
+                        Text(L10n.Terms.title)
                             .font(.system(size: 32, weight: .bold))
                             .foregroundColor(.white)
                         
-                        Text("Effective Date: January 22, 2026")
+                        Text(L10n.Terms.effectiveDate)
                             .font(.system(size: 14, weight: .regular))
                             .foregroundColor(.gray)
                     }
@@ -26,60 +26,33 @@ struct SupportTermsView: View {
                     // Content
                     VStack(alignment: .leading, spacing: 20) {
                         section(
-                            title: "1. Description of Service",
-                            content: """
-                            Hello Lyra is an AI-powered emotional companion that creates original music based on user voice input. The service utilizes generative AI technology (Gemini and Mureka).
-                            """
+                            title: L10n.Terms.section1Title,
+                            content: L10n.Terms.section1Content
                         )
                         
                         section(
-                            title: "2. Subscriptions and Payments",
-                            content: """
-                            • Tiers: We offer Weekly ($4.99), Monthly ($9.99), and Yearly ($79.99) subscription plans.
-                            
-                            • Billing: All payments are processed through the Apple App Store. Subscriptions automatically renew unless canceled at least 24 hours before the end of the current period.
-                            
-                            • Refunds: Refund requests must be directed to Apple Support.
-                            """
+                            title: L10n.Terms.section2Title,
+                            content: L10n.Terms.section2Content
                         )
                         
                         section(
-                            title: "3. Usage Limits",
-                            content: """
-                            • Free users are entitled to 5 lifetime song generations.
-                            
-                            • Pro users are limited to 5 song generations per day to ensure service stability and quality.
-                            """
+                            title: L10n.Terms.section3Title,
+                            content: L10n.Terms.section3Content
                         )
                         
                         section(
-                            title: "4. Content Ownership",
-                            content: """
-                            Users retain the rights to the voice input provided. The music generated is for personal, non-commercial use unless otherwise stated in specific Pro licensing terms.
-                            """
+                            title: L10n.Terms.section4Title,
+                            content: L10n.Terms.section4Content
                         )
                         
                         section(
-                            title: "5. Technical Support",
-                            content: """
-                            If you experience any issues with:
-                            
-                            • Song generation or playback
-                            • Subscription status
-                            • App crashes or bugs
-                            
-                            Please reach out to our support team. We aim to respond to all inquiries within 48 hours.
-                            
-                            Support Contact:
-                            Email: yiwangyuai1987@gmail.com
-                            """
+                            title: L10n.Terms.section5Title,
+                            content: L10n.Terms.section5Content
                         )
                         
                         section(
-                            title: "6. Disclaimer",
-                            content: """
-                            AI technology can be unpredictable. Hello Lyra does not guarantee that every generated song will meet artistic expectations or be free of technical artifacts.
-                            """
+                            title: L10n.Terms.section6Title,
+                            content: L10n.Terms.section6Content
                         )
                     }
                     .padding(.horizontal, 24)
@@ -95,7 +68,7 @@ struct SupportTermsView: View {
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "safari")
-                            Text("Open in Browser")
+                            Text(L10n.Common.openInBrowser)
                         }
                         .font(.system(size: 15, weight: .medium))
                         .foregroundColor(.blue)

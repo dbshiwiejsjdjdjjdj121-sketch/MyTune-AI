@@ -474,21 +474,22 @@ class LibraryService {
     
     /// 扫描本地 MyTunes 目录，返回所有已下载歌曲的 songId 列表（支持多种格式）
     func scanLocalSongs() -> [String] {
+        Self.scanSongIds(in: myTunesDirectory)
+    }
+    
+    /// 可在任意线程调用的纯函数：扫描指定目录下的 songId 列表（用于 Gallery 后台加载，避免主线程磁盘 I/O）
+    nonisolated static func scanSongIds(in directoryURL: URL) -> [String] {
         let fileManager = FileManager.default
         let supportedExtensions = ["wav", "mp3", "m4a"]
-        
-        guard let files = try? fileManager.contentsOfDirectory(at: myTunesDirectory, includingPropertiesForKeys: nil) else {
+        guard let files = try? fileManager.contentsOfDirectory(at: directoryURL, includingPropertiesForKeys: nil) else {
             return []
         }
-        
-        // 提取所有支持的音频文件的 songId，去重
         let songIds = Set(
             files
                 .filter { supportedExtensions.contains($0.pathExtension.lowercased()) }
                 .map { $0.deletingPathExtension().lastPathComponent }
                 .filter { !$0.isEmpty }
         )
-        
         return Array(songIds)
     }
     
@@ -516,31 +517,19 @@ class LibraryService {
     // MARK: - 文件迁移（向后兼容）
     
     /// 自动迁移现有文件：如果 .mp3 文件实际是 WAV 格式，重命名为 .wav
-    /// 这确保向后兼容，修复之前保存错误扩展名的文件
     func migrateFileIfNeeded(songId: String) {
-        let mp3URL = myTunesDirectory.appendingPathComponent("\(songId).mp3")
+        Self.migrateFileIfNeeded(songId: songId, directoryURL: myTunesDirectory)
+    }
+    
+    /// 可在任意线程调用的纯函数：迁移单个文件（用于 Gallery 后台任务，不阻塞主线程）
+    nonisolated static func migrateFileIfNeeded(songId: String, directoryURL: URL) {
+        let mp3URL = directoryURL.appendingPathComponent("\(songId).mp3")
         guard FileManager.default.fileExists(atPath: mp3URL.path) else { return }
-        
-        // ✅ 优化：只读取文件头（前 4 字节），而不是整个文件，大幅提升性能
-        guard let fileHandle = try? FileHandle(forReadingFrom: mp3URL) else {
-            return
-        }
-        defer {
-            try? fileHandle.close()
-        }
-        
-        guard let headerData = try? fileHandle.read(upToCount: 4) else {
-            return
-        }
-        
-        // 检查文件头是否为 WAV 格式（RIFF = 0x52 0x49 0x46 0x46）
-        guard headerData.count >= 4,
-              headerData == Data([0x52, 0x49, 0x46, 0x46]) else {
-            return
-        }
-        
-        // 如果检测到是 WAV，重命名为 .wav
-        let wavURL = myTunesDirectory.appendingPathComponent("\(songId).wav")
+        guard let fileHandle = try? FileHandle(forReadingFrom: mp3URL) else { return }
+        defer { try? fileHandle.close() }
+        guard let headerData = try? fileHandle.read(upToCount: 4), headerData.count >= 4,
+              headerData == Data([0x52, 0x49, 0x46, 0x46]) else { return }
+        let wavURL = directoryURL.appendingPathComponent("\(songId).wav")
         do {
             try FileManager.default.moveItem(at: mp3URL, to: wavURL)
             print("✅ Migrated \(songId).mp3 → \(songId).wav (format correction)")

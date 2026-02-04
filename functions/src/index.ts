@@ -3,197 +3,25 @@ import * as admin from "firebase-admin";
 import { PubSub } from "@google-cloud/pubsub";
 import * as express from "express";
 
+import { throwQuotaTransactionErrorAsHttpsError } from "./callableErrors";
+import { geminiQueue } from "./geminiQueue";
+import { rollbackQuotaAndMarkSongFailed } from "./quotaRollback";
+import { checkCreditConsumption, getTodayString, type CreditDecision } from "./quota";
+import { retryWithBackoff } from "./retry";
+import {
+  handleCancellation,
+  handleDowngrade,
+  handleInitialPurchase,
+  handleRenewal,
+  handleUncancellation,
+  handleUpgrade,
+} from "./revenueCatWebhook";
+import { assertAllowedStorageAudioUrl } from "./security";
+import { getSubscriptionFromRevenueCat } from "./subscriptions";
+
 admin.initializeApp();
 
 const pubsubClient = new PubSub();
-
-/**
- * Gemini API 请求队列管理器（防止短时间内大量请求触发配额限制）
- * 确保请求间隔至少 2 秒（对应 30 RPM）
- */
-class GeminiRequestQueue {
-  private queue: Array<{ fn: () => Promise<any>; resolve: (value: any) => void; reject: (error: any) => void }> = [];
-  private processing = false;
-  private lastRequestTime = 0;
-  private minIntervalMs = 2000; // 最小间隔 2 秒（对应 30 RPM）
-
-  async enqueue<T>(fn: () => Promise<T>): Promise<T> {
-    return new Promise((resolve, reject) => {
-      this.queue.push({ fn, resolve, reject });
-      this.process();
-    });
-  }
-
-  private async process() {
-    if (this.processing || this.queue.length === 0) return;
-    
-    this.processing = true;
-    
-    while (this.queue.length > 0) {
-      const item = this.queue.shift()!;
-      
-      // 确保请求间隔至少 2 秒
-      const timeSinceLastRequest = Date.now() - this.lastRequestTime;
-      if (timeSinceLastRequest < this.minIntervalMs) {
-        const waitTime = this.minIntervalMs - timeSinceLastRequest;
-        console.log(`⏳ Request queue: Waiting ${waitTime}ms before next Gemini API call...`);
-        await new Promise(resolve => setTimeout(resolve, waitTime));
-      }
-      
-      try {
-        const result = await item.fn();
-        this.lastRequestTime = Date.now();
-        item.resolve(result);
-      } catch (error: any) {
-        // ✅ 改进错误处理：记录错误但不阻塞队列
-        console.error(`❌ Gemini API request failed in queue:`, error.message || error);
-        if (error.status || error.response?.status) {
-          console.error(`   HTTP Status: ${error.status || error.response.status}`);
-        }
-        // ✅ 确保错误被正确传递给调用者，但队列继续处理
-        item.reject(error);
-        // ✅ 继续处理队列中的下一个请求（不因为单个失败而停止）
-      }
-    }
-    
-    this.processing = false;
-  }
-}
-
-// 全局队列实例
-const geminiQueue = new GeminiRequestQueue();
-
-/**
- * 通用重试机制（指数退避）
- * 用于处理 API 调用中的临时性错误（429, 500, 503等）
- */
-async function retryWithBackoff<T>(
-  fn: () => Promise<T>,
-  options: {
-    maxRetries?: number;
-    initialDelayMs?: number;
-    maxDelayMs?: number;
-    retryableErrors?: number[];
-    operationName?: string;
-  } = {}
-): Promise<T> {
-  const {
-    maxRetries = 3,
-    initialDelayMs = 1000,
-    maxDelayMs = 10000,
-    retryableErrors = [429, 500, 502, 503, 504], // 可重试的 HTTP 状态码
-    operationName = "Operation",
-  } = options;
-
-  let lastError: any;
-  let delay = initialDelayMs;
-
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    try {
-      return await fn();
-    } catch (error: any) {
-      lastError = error;
-
-      // 检查是否是可重试的错误
-      // GoogleGenerativeAI 错误对象可能有 status 属性，axios 错误有 response.status
-      const statusCode = error.status || 
-                        error.response?.status || 
-                        error.statusCode ||
-                        (error.message?.includes("429") ? 429 : undefined) ||
-                        (error.message?.includes("500") ? 500 : undefined) ||
-                        (error.message?.includes("503") ? 503 : undefined);
-      const isRetryable = statusCode && retryableErrors.includes(statusCode);
-
-      // 如果不是可重试的错误，或者已经达到最大重试次数，直接抛出错误
-      if (!isRetryable || attempt >= maxRetries) {
-        if (attempt > 0) {
-          console.error(
-            `❌ ${operationName} failed after ${attempt} retries. Final error:`,
-            error.message || error
-          );
-        }
-        throw error;
-      }
-
-      // 计算退避延迟（指数退避，但不超过最大值）
-      const backoffDelay = Math.min(delay * Math.pow(2, attempt), maxDelayMs);
-
-      console.warn(
-        `⚠️ ${operationName} failed (attempt ${attempt + 1}/${maxRetries + 1}):`,
-        error.message || error,
-        `Retrying in ${backoffDelay}ms...`
-      );
-
-      // 等待后重试
-      await new Promise((resolve) => setTimeout(resolve, backoffDelay));
-    }
-  }
-
-  // 理论上不会到达这里，但为了类型安全
-  throw lastError;
-}
-
-/**
- * 配额决策类型
- */
-type CreditDecision =
-  | { allowed: true; reason: "ALLOW_SUBSCRIPTION" | "ALLOW_FREE_QUOTA" }
-  | { allowed: false; reason: "DAILY_QUOTA_EXCEEDED" | "FREE_QUOTA_EXCEEDED" | "NEED_SUBSCRIPTION" };
-
-/**
- * 统一的配额检查函数（支持订阅用户的每日配额和未订阅用户的免费配额）
- */
-function checkCreditConsumption(
-  user: any,
-  now: admin.firestore.Timestamp
-): CreditDecision {
-  // Helper: 获取今天的日期字符串（YYYY-MM-DD）
-  const getTodayString = (timestamp: admin.firestore.Timestamp): string => {
-    const date = timestamp.toDate();
-    const year = date.getUTCFullYear();
-    const month = String(date.getUTCMonth() + 1).padStart(2, '0');
-    const day = String(date.getUTCDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
-  };
-  
-  // 检查是否是订阅用户
-  const isSubscribed = user.isPro && user.subscriptionTier !== "none";
-  
-  if (isSubscribed) {
-    // 订阅用户：检查每日配额（每天5首限制）
-    const todayString = getTodayString(now);
-    const lastDailyResetDate = user.lastDailyResetDate || null;
-    const shouldResetDaily = lastDailyResetDate !== todayString;
-    
-    // ✅ 确保配额字段都有默认值（防止新订阅用户字段缺失）
-    const dailyQuotaUsed = shouldResetDaily ? 0 : (user.dailyQuotaUsed || 0);
-    const dailyQuotaLimit = user.dailyQuotaLimit || 5; // 默认 5 首
-    const dailyQuotaReserved = shouldResetDaily ? 0 : (user.dailyQuotaReserved || 0);
-    
-    // ✅ 如果 lastDailyResetDate 不存在，视为需要重置（新订阅用户）
-    if (lastDailyResetDate === null) {
-      console.log(`⚠️ User ${user.id || 'unknown'} is subscribed but missing lastDailyResetDate, treating as reset needed`);
-    }
-    
-    if (dailyQuotaUsed + dailyQuotaReserved >= dailyQuotaLimit) {
-      return { allowed: false, reason: "DAILY_QUOTA_EXCEEDED" };
-    }
-    
-    // 订阅用户，每日配额未超限：允许
-    return { allowed: true, reason: "ALLOW_SUBSCRIPTION" };
-  } else {
-    // 未订阅用户：检查免费配额（总共5首）
-    const freeQuotaUsed = user.freeQuotaUsed || 0;
-    const freeQuotaLimit = user.freeQuotaLimit || 5;
-    
-    if (freeQuotaUsed >= freeQuotaLimit) {
-      return { allowed: false, reason: "FREE_QUOTA_EXCEEDED" };
-    }
-    
-    // 未订阅用户，免费配额未用完：允许
-    return { allowed: true, reason: "ALLOW_FREE_QUOTA" };
-  }
-}
 
 /**
  * Cloud Function to delete user account and all associated data
@@ -452,6 +280,9 @@ export const generateSong = functions.https.onCall(async (data, context) => {
     );
   }
 
+  // SSRF guard: only allow Firebase Storage URLs for this app, under /uploads/<uid>/
+  assertAllowedStorageAudioUrl(audioUrl, uid);
+
   const db = admin.firestore();
   const userRef = db.collection("users").doc(uid);
   const now = admin.firestore.Timestamp.now();
@@ -468,16 +299,6 @@ export const generateSong = functions.https.onCall(async (data, context) => {
     try {
       await db.runTransaction(async (transaction) => {
         const userDoc = await transaction.get(userRef);
-        
-        // Helper: 获取今天的日期字符串（YYYY-MM-DD）
-        const getTodayString = (timestamp: admin.firestore.Timestamp): string => {
-          const date = timestamp.toDate();
-          const year = date.getUTCFullYear();
-          const month = String(date.getUTCMonth() + 1).padStart(2, '0');
-          const day = String(date.getUTCDate()).padStart(2, '0');
-          return `${year}-${month}-${day}`;
-        };
-        
         const todayString = getTodayString(now);
         
         // ✅ 修复：如果用户文档不存在，自动创建默认用户文档
@@ -662,10 +483,11 @@ export const generateSong = functions.https.onCall(async (data, context) => {
       
       // ✅ 如果是配额相关的错误，不重试，直接抛出
       // 注意：USER_NOT_FOUND 错误现在不应该出现（已自动创建用户文档），但保留处理以防万一
-      if (error.message === "DAILY_QUOTA_EXCEEDED" || 
-          error.message === "FREE_QUOTA_EXCEEDED" || 
+      // 配额/订阅类错误不可重试，直接转 HttpsError（见 functions/ERROR_CODES.md）
+      if (error.message === "DAILY_QUOTA_EXCEEDED" ||
+          error.message === "FREE_QUOTA_EXCEEDED" ||
           error.message === "NEED_SUBSCRIPTION") {
-        break; // 跳出重试循环，直接处理错误
+        break;
       }
       
       // ✅ 如果是最后一次重试，记录错误并跳出
@@ -681,43 +503,9 @@ export const generateSong = functions.https.onCall(async (data, context) => {
     }
   }
   
-  // ✅ 处理 Transaction 错误
   if (transactionError) {
-    const error = transactionError;
-    // Transaction 外统一转换为 HttpsError
-    if (error.message === "USER_NOT_FOUND") {
-      throw new functions.https.HttpsError(
-        "not-found",
-        "User document not found"
-      );
-    } else if (error.message === "DAILY_QUOTA_EXCEEDED") {
-      // 每日配额超限错误
-      throw new functions.https.HttpsError(
-        "resource-exhausted",
-        "DAILY_QUOTA_EXCEEDED",
-        "You've reached the daily limit of 5 songs. Please try again tomorrow."
-      );
-    } else if (error.message === "FREE_QUOTA_EXCEEDED") {
-      // 免费配额超限错误
-      throw new functions.https.HttpsError(
-        "resource-exhausted",
-        "FREE_QUOTA_EXCEEDED",
-        "You've used all your free songs. Please subscribe to continue."
-      );
-    } else if (error.message === "NEED_SUBSCRIPTION") {
-      throw new functions.https.HttpsError(
-        "permission-denied",
-        "Subscription required. Please upgrade to Pro."
-      );
-    }
-    
-    // 其他错误（如并发冲突、网络错误等）
-    console.error(`Transaction error for user ${uid}:`, error);
-    throw new functions.https.HttpsError(
-      "internal",
-      "Failed to check quota. Please try again.",
-      error.message
-    );
+    console.error(`Transaction error for user ${uid}:`, transactionError.message);
+    throwQuotaTransactionErrorAsHttpsError(transactionError);
   }
 
   // 3. 配额已占位，创建 Song 文档（status=pending，等待后台 worker 处理）
@@ -740,20 +528,29 @@ export const generateSong = functions.https.onCall(async (data, context) => {
   
   await songRef.set(songData);
   console.log(`Song ${songId} created with status: pending for user ${uid}`);
-  
-  // 4. 发布 Pub/Sub 任务（后台异步处理）
+
+  // 4. 发布 Pub/Sub 任务（后台异步处理）；失败时回滚配额并标记歌曲失败
   const topic = pubsubClient.topic("generate-song");
-  await topic.publishMessage({
-    json: {
-      uid,
-      audioUrl,
-      songId,
-      shouldConsumeQuota,
-    },
-  });
-  
+  try {
+    await topic.publishMessage({
+      json: {
+        uid,
+        audioUrl,
+        songId,
+        shouldConsumeQuota,
+      },
+    });
+  } catch (publishError: any) {
+    console.error(`Pub/Sub publish failed for song ${songId}:`, publishError.message);
+    await rollbackQuotaAndMarkSongFailed(db, userRef, songRef);
+    throw new functions.https.HttpsError(
+      "internal",
+      "Failed to enqueue generation. Please try again."
+    );
+  }
+
   console.log(`Song generation task published for song ${songId}`);
-  
+
   // 5. 立即返回（不等待生成）
   return {
     success: true,
@@ -895,7 +692,7 @@ async function actuallyGenerateSong(
   db: admin.firestore.Firestore
 ): Promise<void> {
   console.log(`🎵 Starting generation for song ${songId}`);
-  console.log(`📁 Using audio URL: ${audioUrl}`);
+  console.log("📁 Using audio URL from Storage (URL redacted in logs)");
   
   const songRef = db.collection("songs").doc(songId);
   
@@ -1029,7 +826,7 @@ async function actuallyGenerateSong(
       console.error(`   HTTP Status: ${errorStatus}`);
     }
     if (error.response?.data) {
-      console.error(`   Error Details:`, error.response.data);
+      console.error("   Error details: [redacted]");
     }
     
     // ✅ 生成更友好的错误消息
@@ -1245,7 +1042,7 @@ Please analyze this user's audio confession (maximum 60 seconds) and complete th
    - Personal: "Echoes of Rain", "Midnight Confession"
    - Gift: "A Melody for Mom", "For Sarah's Smile"
 
-6. **Generate Lyrics (150-180 words):** 
+6. **Generate Lyrics (90-120 words):** 
    - Language: Same as user's input.
    - Structure: Must use explicit tags: [Verse 1] -> [Chorus] -> [Verse 2] -> [Chorus] -> [Bridge] -> [Final Chorus].
    - **Context Integration:** ${contextSection ? 'Subtly reference previous conversations from context if it feels natural. If the user is moving forward from sadness, celebrate their current state. If current intent is Gift, DO NOT reference Personal confessions from context.' : 'Focus on the current confession.'}
@@ -1317,7 +1114,13 @@ Please analyze this user's audio confession (maximum 60 seconds) and complete th
     throw new Error("Failed to parse Gemini response as JSON. Response may contain invalid format.");
   }
 
-  const parsed = JSON.parse(jsonMatch[0]);
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(jsonMatch[0]) as Record<string, unknown>;
+  } catch (e) {
+    console.error("Gemini JSON.parse error:", (e as Error).message);
+    throw new Error("Failed to parse Gemini response as JSON. Response may contain invalid format.");
+  }
 
   // 验证必要字段
   if (!parsed.songLyrics || !parsed.murekaPrompt) {
@@ -1326,13 +1129,11 @@ Please analyze this user's audio confession (maximum 60 seconds) and complete th
 
   // 验证并处理 intent
   const intent = parsed.intent === "gift" ? "gift" : "personal";
-  const recipientName = intent === "gift" ? (parsed.recipientName || null) : null;
-  
-  // 提取用户名字（从当前音频或上下文）
-  const userName = parsed.userName || null;
+  const recipientName = intent === "gift" ? (parsed.recipientName as string | null) || null : null;
+  const userName = (parsed.userName as string | null) || null;
 
   // 确保 Mureka Prompt 包含质量标签（如果 Gemini 没有添加，我们自动补充）
-  let murekaPrompt = parsed.murekaPrompt || "";
+  let murekaPrompt = String(parsed.murekaPrompt || "");
   const qualityTags = "high fidelity, studio quality, 44.1kHz, professional mixing";
   const promptLower = murekaPrompt.toLowerCase();
   if (!promptLower.includes("high fidelity") && 
@@ -1341,15 +1142,15 @@ Please analyze this user's audio confession (maximum 60 seconds) and complete th
   }
 
   return {
-    lyrics: parsed.songLyrics,
+    lyrics: String(parsed.songLyrics),
     murekaPrompt: murekaPrompt,
-    detectedLanguage: parsed.detectedLanguage || "en",
-    emotion: parsed.emotion || "unknown",
+    detectedLanguage: String(parsed.detectedLanguage || "en"),
+    emotion: String(parsed.emotion || "unknown"),
     intent: intent,
-    recipientName: recipientName,
-    userName: userName,  // 用户名字（用于个性化歌词）
-    songTitle: parsed.songTitle || "A New Soulful Melody",
-    musicGenre: parsed.musicGenre || "Dreamy Pop",
+    recipientName: recipientName as string | null,
+    userName: userName as string | null,
+    songTitle: String(parsed.songTitle || "A New Soulful Melody"),
+    musicGenre: String(parsed.musicGenre || "Dreamy Pop"),
   };
 }
 
@@ -1408,7 +1209,7 @@ async function generateSongWithMureka(
   } catch (error: any) {
     console.error("Error generating song with Mureka:", error.message);
     if (error.response) {
-      console.error("Mureka API error:", error.response.status, error.response.data);
+      console.error("Mureka API error:", error.response.status, "(response body redacted)");
     }
     throw new Error(`Failed to generate song with Mureka: ${error.message}`);
   }
@@ -1477,11 +1278,11 @@ async function pollMurekaTask(
                          taskData.choices?.[0]?.flac_url;
         
         if (!audioUrl) {
-          console.error(`❌ Mureka task succeeded but no audio URL found in response:`, JSON.stringify(taskData, null, 2));
+          console.error("❌ Mureka task succeeded but no audio URL found in response (payload redacted)");
           throw new Error("Mureka task succeeded but no audio URL found");
         }
 
-        console.log(`   🔗 Audio URL extracted: ${audioUrl.substring(0, 50)}...`);
+        console.log(`   🔗 Audio URL extracted (length: ${audioUrl.length})`);
         if (taskData.choices?.[0]?.duration) {
           console.log(`   ⏱️ Duration: ${taskData.choices[0].duration}ms`);
         }
@@ -1495,11 +1296,9 @@ async function pollMurekaTask(
       }
 
       if (status === "failed" || status === "error") {
-        // ✅ 增强错误日志：记录失败详情
-        console.error(`❌ Mureka task ${taskId} failed with status: ${status}`);
-        console.error(`   Error details:`, taskData.error || taskData.message || "Unknown error");
-        console.error(`   Full response:`, JSON.stringify(taskData, null, 2));
-        throw new Error(`Mureka generation failed: ${taskData.error || taskData.message || "Unknown error"}`);
+        const errMsg = taskData.error || taskData.message || "Unknown error";
+        console.error(`❌ Mureka task ${taskId} failed with status: ${status} (details redacted in logs)`);
+        throw new Error(`Mureka generation failed: ${errMsg}`);
       }
 
       // 等待后继续轮询
@@ -1514,7 +1313,7 @@ async function pollMurekaTask(
           console.error(`❌ Mureka task ${taskId} not found (404)`);
           throw new Error(`Mureka task ${taskId} not found`);
         }
-        console.error(`❌ Mureka API error (${error.response.status}):`, error.response.data);
+        console.error(`❌ Mureka API error (${error.response.status}, body redacted)`);
       } else if (error.code === 'ECONNABORTED' || error.message?.includes('timeout')) {
         // ✅ 超时错误：增加连续超时计数
         consecutiveTimeouts++;
@@ -1562,7 +1361,7 @@ async function downloadAndStoreMurekaAudio(
   const bucket = admin.storage().bucket();
 
   try {
-    console.log(`📥 Downloading audio from Mureka: ${audioUrl}`);
+    console.log("📥 Downloading audio from Mureka (URL redacted in logs)");
     const downloadStartTime = Date.now();
 
     // ✅ 下载音频，添加超时保护（60秒）
@@ -1589,30 +1388,8 @@ async function downloadAndStoreMurekaAudio(
     const uploadTime = Date.now() - uploadStartTime;
     console.log(`✅ Audio uploaded to Storage in ${uploadTime}ms`);
 
-    // ✅ 获取下载 URL（使用 makePublic 然后构建 public URL，不需要签名权限）
-    console.log(`🔓 Making file public: ${filePath}`);
-    try {
-      await file.makePublic();
-      console.log(`✅ File made public successfully`);
-      
-      // 验证文件是否真的公开
-      const [metadata] = await file.getMetadata();
-      console.log(`📋 File metadata:`, {
-        name: metadata.name,
-        bucket: metadata.bucket,
-        contentType: metadata.contentType,
-        size: metadata.size,
-        public: metadata.public || 'not set',
-        selfLink: metadata.selfLink,
-      });
-    } catch (makePublicError: any) {
-      console.error(`❌ Failed to make file public:`, makePublicError.message);
-      console.error(`   Error code:`, makePublicError.code);
-      console.error(`   Error details:`, makePublicError);
-      // 继续执行，尝试构建 URL（可能文件已经是公开的）
-    }
-    
-    // ✅ 存储 filePath 而不是完整 URL（iOS 端期望 filePath）
+    // 保持文件 private；访问仅通过 getSongSignedUrl 返回的 signed URL
+    // ✅ 存储 filePath 而不是完整 URL（iOS 端通过 getSongSignedUrl 获取下载链接）
     // iOS 端会使用 storage.reference().child(filePath).downloadURL() 获取下载链接
     console.log(`✅ File path stored: ${filePath}`);
     console.log(`   📦 Bucket name: ${bucket.name}`);
@@ -1623,10 +1400,10 @@ async function downloadAndStoreMurekaAudio(
   } catch (error: any) {
     // ✅ 增强错误处理：区分下载错误和上传错误
     if (error.code === 'ECONNABORTED' || error.message?.includes('timeout')) {
-      console.error(`❌ Download timeout: Failed to download audio from ${audioUrl}`);
+      console.error("❌ Download timeout: Failed to download audio from Mureka");
       throw new Error(`Download timeout: Audio file is too large or network is too slow`);
     } else if (error.response) {
-      console.error(`❌ Download failed (${error.response.status}):`, error.response.data);
+      console.error(`❌ Download failed (${error.response.status}, response body redacted)`);
       throw new Error(`Failed to download audio: HTTP ${error.response.status}`);
     } else if (error.code === 'storage/unauthorized' || error.code === 'storage/unknown') {
       console.error(`❌ Storage upload failed:`, error.message);
@@ -1728,15 +1505,13 @@ export const getSongSignedUrl = functions.https.onCall(async (data, context) => 
     );
   }
   
-  // 4. 获取下载 URL（使用 makePublic 然后构建 public URL，不需要签名权限）
+  // 4. 仅返回 signed URL，不将文件设为 public
   const storage = admin.storage();
   const bucket = storage.bucket();
   const file = bucket.file(filePath);
-  
-  // ✅ 尝试生成 signed URL（如果权限允许）
-  // 如果失败，则尝试使用 public URL
+
   console.log(`🔐 [getSongSignedUrl] Generating signed URL for: ${filePath}`);
-  
+
   try {
     const [signedUrl] = await file.getSignedUrl({
       action: "read",
@@ -1745,25 +1520,11 @@ export const getSongSignedUrl = functions.https.onCall(async (data, context) => 
     console.log(`✅ [getSongSignedUrl] Signed URL generated successfully`);
     return { signedUrl: signedUrl };
   } catch (signError: any) {
-    // 如果签名失败（可能是权限问题），尝试使用 public URL
-    console.warn(`⚠️ [getSongSignedUrl] Failed to generate signed URL: ${signError.message}`);
-    console.log(`   Error code: ${signError.code}`);
-    console.log(`   Attempting to use public URL instead...`);
-    
-    try {
-      // 尝试确保文件是公开的
-      await file.makePublic();
-      const publicUrl = `https://storage.googleapis.com/${bucket.name}/${filePath}`;
-      console.log(`✅ [getSongSignedUrl] Using public URL: ${publicUrl}`);
-      return { signedUrl: publicUrl };
-    } catch (makePublicError: any) {
-      console.error(`❌ [getSongSignedUrl] Failed to make file public: ${makePublicError.message}`);
-      console.error(`   Error code: ${makePublicError.code}`);
-      throw new functions.https.HttpsError(
-        "internal",
-        "Failed to generate download URL"
-      );
-    }
+    console.error(`❌ [getSongSignedUrl] Failed to generate signed URL: ${signError.message}`);
+    throw new functions.https.HttpsError(
+      "internal",
+      "Failed to generate signed URL"
+    );
   }
 });
 
@@ -1814,22 +1575,22 @@ export const handleRevenueCatWebhook = functions
   try {
     switch (eventType) {
       case "INITIAL_PURCHASE":
-        await handleInitialPurchase(userRef, event);
+        await handleInitialPurchase(userRef, event as Record<string, unknown>);
         break;
       case "RENEWAL":
-        await handleRenewal(userRef, event);
+        await handleRenewal(userRef, event as Record<string, unknown>);
         break;
       case "CANCELLATION":
-        await handleCancellation(userRef, event);
+        await handleCancellation(userRef, event as Record<string, unknown>);
         break;
       case "UNCANCELLATION":
-        await handleUncancellation(userRef, event);
+        await handleUncancellation(userRef, event as Record<string, unknown>);
         break;
       case "SUBSCRIPTION_UPGRADE":
-        await handleUpgrade(userRef, event);
+        await handleUpgrade(userRef, event as Record<string, unknown>);
         break;
       case "SUBSCRIPTION_DOWNGRADE":
-        await handleDowngrade(userRef, event);
+        await handleDowngrade(userRef, event as Record<string, unknown>);
         break;
       default:
         console.log(`Unhandled event type: ${eventType}`);
@@ -1841,129 +1602,6 @@ export const handleRevenueCatWebhook = functions
     res.status(500).send("Internal Server Error");
   }
 });
-
-// Webhook 处理函数（所有周期变化都清 dailyQuotaReserved）
-async function handleInitialPurchase(
-  userRef: admin.firestore.DocumentReference,
-  event: any
-) {
-  const productId = event.product_id;
-  const tier = getTierFromProductId(productId);
-
-  // 清理脏占位与取消态：订阅时清理每日配额占位，并删除 willCancelAtPeriodEnd / subscriptionExpiresAt，避免「曾取消再新购」后被 subscriptionExpirationCheck 误判
-  await userRef.update({
-    isPro: true,
-    subscriptionTier: tier,
-    dailyQuotaReserved: 0,
-    willCancelAtPeriodEnd: admin.firestore.FieldValue.delete(),
-    subscriptionExpiresAt: admin.firestore.FieldValue.delete(),
-  });
-  console.log(`Initial purchase: User subscribed to ${tier}, dailyQuotaReserved cleared`);
-}
-
-async function handleRenewal(
-  userRef: admin.firestore.DocumentReference,
-  event: any
-) {
-  await userRef.update({
-    dailyQuotaReserved: 0,
-    willCancelAtPeriodEnd: admin.firestore.FieldValue.delete(),
-    subscriptionExpiresAt: admin.firestore.FieldValue.delete(),
-  });
-  console.log(`Renewal: dailyQuotaReserved cleared, willCancelAtPeriodEnd/subscriptionExpiresAt reset`);
-}
-
-async function handleCancellation(
-  userRef: admin.firestore.DocumentReference,
-  event: any
-) {
-  // 不立即撤销 isPro，用户可用到本期结束；记录到期日与 willCancelAtPeriodEnd，由定时任务到期后置 isPro=false
-  const expirationTs = getExpirationTimestampFromEvent(event);
-  const updateData: Record<string, unknown> = {
-    willCancelAtPeriodEnd: true,
-    dailyQuotaReserved: 0,
-  };
-  if (expirationTs) {
-    updateData.subscriptionExpiresAt = expirationTs;
-  } else {
-    console.warn("handleCancellation: no expiration in event, will rely on client sync to clear isPro after period end");
-  }
-  await userRef.update(updateData);
-  console.log(`Cancellation: willCancelAtPeriodEnd=true, subscriptionExpiresAt=${expirationTs?.toDate?.()?.toISOString() ?? "missing"}`);
-}
-
-async function handleUncancellation(
-  userRef: admin.firestore.DocumentReference,
-  event: any
-) {
-  await userRef.update({
-    isPro: true,
-    dailyQuotaReserved: 0,
-    willCancelAtPeriodEnd: admin.firestore.FieldValue.delete(),
-    subscriptionExpiresAt: admin.firestore.FieldValue.delete(),
-  });
-  console.log(`Uncancellation: Subscription restored, dailyQuotaReserved cleared, willCancelAtPeriodEnd/subscriptionExpiresAt reset`);
-}
-
-async function handleUpgrade(
-  userRef: admin.firestore.DocumentReference,
-  event: any
-) {
-  const productId = event.product_id;
-  const newTier = getTierFromProductId(productId);
-  await userRef.update({
-    subscriptionTier: newTier,
-    dailyQuotaReserved: 0,
-    willCancelAtPeriodEnd: admin.firestore.FieldValue.delete(),
-    subscriptionExpiresAt: admin.firestore.FieldValue.delete(),
-  });
-  console.log(`Upgrade: User upgraded to ${newTier}, dailyQuotaReserved cleared`);
-}
-
-async function handleDowngrade(
-  userRef: admin.firestore.DocumentReference,
-  event: any
-) {
-  const productId = event.product_id;
-  const newTier = getTierFromProductId(productId);
-  await userRef.update({
-    subscriptionTier: newTier,
-    dailyQuotaReserved: 0,
-    willCancelAtPeriodEnd: admin.firestore.FieldValue.delete(),
-    subscriptionExpiresAt: admin.firestore.FieldValue.delete(),
-  });
-  console.log(`Downgrade: User downgraded to ${newTier}, dailyQuotaReserved cleared`);
-}
-
-function getTierFromProductId(productId: string): string {
-  const p = (productId || "").toLowerCase();
-  if (p.includes("weekly")) return "weekly";
-  if (p.includes("monthly")) return "monthly";
-  if (p.includes("yearly") || p.includes("annual")) return "yearly";
-  return "none";
-}
-
-/** 从 RevenueCat webhook 的 event 中解析本期到期时间，供 CANCELLATION 写入 subscriptionExpiresAt。 */
-function getExpirationTimestampFromEvent(event: any): admin.firestore.Timestamp | null {
-  if (!event) return null;
-  const ms = event.expiration_at_ms;
-  if (typeof ms === "number" && ms > 0) {
-    return admin.firestore.Timestamp.fromMillis(ms);
-  }
-  const s = event.expiration_at;
-  if (typeof s === "number" && s > 0) {
-    return admin.firestore.Timestamp.fromMillis(s * 1000);
-  }
-  const str = event.expires_date || event.period_end || event.current_period_end;
-  if (typeof str === "string") {
-    const d = new Date(str);
-    if (!isNaN(d.getTime())) {
-      return admin.firestore.Timestamp.fromDate(d);
-    }
-  }
-  // 若 RevenueCat 将到期时间放在嵌套路径（如 event.subscriber.subscriptions、event.entitlements 等），需在此扩展
-  return null;
-}
 
 /**
  * Webhook Handler：接收 Replicate 的预测完成回调
@@ -1997,7 +1635,14 @@ webhookApp.post('/', async (req, res) => {
     const webhookId = req.header("webhook-id");
     const webhookTimestamp = req.header("webhook-timestamp");
     const webhookSignature = req.header("webhook-signature");
-    const webhookSecret = process.env.REPLICATE_WEBHOOK_SECRET;
+    const webhookSecret = process.env.REPLICATE_WEBHOOK_SECRET?.trim();
+
+    // 未配置 secret 时硬性拒绝，不跳过签名校验（防止生产环境静默关闭验证）
+    if (!webhookSecret) {
+      console.error("REPLICATE_WEBHOOK_SECRET is not set; rejecting webhook");
+      res.status(503).send("Webhook secret not configured");
+      return;
+    }
 
     // ✅ 获取原始 body（使用 Express raw() middleware 后，req.body 是 Buffer）
     // 在签名验证和 JSON 解析前先转换为字符串
@@ -2007,7 +1652,7 @@ webhookApp.post('/', async (req, res) => {
         ? req.body
         : JSON.stringify(req.body);
 
-    if (webhookSecret) {
+    {
       // ✅ 检查必需的 header
       if (!webhookId || !webhookTimestamp || !webhookSignature) {
         console.error("Missing webhook signature headers:", {
@@ -2015,16 +1660,14 @@ webhookApp.post('/', async (req, res) => {
           hasWebhookTimestamp: !!webhookTimestamp,
           hasWebhookSignature: !!webhookSignature,
         });
-        // 调试：打印所有 header（仅在缺少签名时）
-        console.log("All headers:", JSON.stringify(req.headers, null, 2));
+        // 仅记录 header 名称，不记录值（避免泄露 Authorization 等）
+        console.error("Missing webhook headers - names present:", Object.keys(req.headers).join(", "));
         res.status(401).send("Unauthorized");
         return;
       }
 
       // ✅ 按照官方文档构造签名字符串：${webhook_id}.${webhook_timestamp}.${rawBody}
       const crypto = require("crypto");
-      
-      console.log("✅ Using req.body (Buffer from express.raw()) for signature verification");
       
       const signedContent = `${webhookId}.${webhookTimestamp}.${rawBody}`;
       
@@ -2060,32 +1703,25 @@ webhookApp.post('/', async (req, res) => {
       const isValid = receivedSignature === expectedSignature;
 
       if (!isValid) {
-        console.error("Invalid webhook signature", {
-          webhookId: webhookId,
-          webhookTimestamp: webhookTimestamp,
-          rawBodyLength: rawBody.length,
-          rawBodyPreview: rawBody.substring(0, 100) + "...",
-          secretKeyLength: secretKey.length,
-          secretBufferLength: secretBuffer.length,
-          expectedSignature: expectedSignature,
-          receivedSignature: receivedSignature,
-          webhookSignatureRaw: webhookSignature,
-        });
+        console.error("Invalid webhook signature (details redacted)", { rawBodyLength: rawBody.length });
         res.status(401).send("Invalid signature");
         return;
       }
       
       console.log("✅ Webhook signature verified");
-    } else {
-      console.warn("⚠️ REPLICATE_WEBHOOK_SECRET not set, skipping signature verification");
     }
 
     // ✅ 解析 JSON body（用于后续处理）
-    // 使用 rawBody 字符串解析，确保与签名验证使用相同的内容
-    const prediction = JSON.parse(rawBody);
+    let prediction: { id?: string; status?: string; [key: string]: unknown };
+    try {
+      prediction = JSON.parse(rawBody) as { id?: string; status?: string; [key: string]: unknown };
+    } catch (e) {
+      console.error("Replicate webhook invalid JSON:", (e as Error).message);
+      res.status(400).send("Invalid JSON body");
+      return;
+    }
 
     try {
-      
       console.log("=== Replicate Webhook Received ===");
       console.log("Prediction ID:", prediction.id);
       console.log("Status:", prediction.status);
@@ -2179,8 +1815,8 @@ webhookApp.post('/', async (req, res) => {
             throw new Error("Prediction succeeded but output is missing");
           }
 
-          const generatedAudioUrl = typeof output === "string" ? output : output[0];
-          console.log(`Downloading generated audio from: ${generatedAudioUrl}`);
+          const generatedAudioUrl = typeof output === "string" ? output : (output as string[])[0];
+          console.log("Downloading generated audio from webhook output (URL redacted)");
 
           // ✅ Step 1: 下载生成的音频
           const axios = require("axios");
@@ -2217,37 +1853,23 @@ webhookApp.post('/', async (req, res) => {
             });
           });
 
-          // ✅ Step 5: 确认配额消耗（如果适用）
+          // ✅ Step 5: 确认配额消耗（与主流程一致：仅处理 dailyQuotaReserved / dailyQuotaUsed）
           const userRef = db.collection("users").doc(uid);
           const userDoc = await userRef.get();
-          
+
           if (userDoc.exists) {
             const userData = userDoc.data();
-            // ⭐ 修改：试用期和订阅都要处理 quotaReserved
-            const now = admin.firestore.Timestamp.now();
-            const trialEndsAtMillis = userData?.trialEndsAt?.toMillis?.() || null;
-            const isInTrial = trialEndsAtMillis && now.toMillis() < trialEndsAtMillis;
-            
-            // ⭐ 修改：只要有 quotaReserved 就处理（不再区分试用期和订阅）
-            if (userData?.quotaReserved > 0) {
+            const isSubscribed = !!(userData?.isPro && userData?.subscriptionTier && userData?.subscriptionTier !== "none");
+            const dailyQuotaReserved = (userData?.dailyQuotaReserved as number) || 0;
+            if (isSubscribed && dailyQuotaReserved > 0) {
               await db.runTransaction(async (transaction) => {
                 const currentUserDoc = await transaction.get(userRef);
                 if (currentUserDoc.exists) {
-                  if (isInTrial) {
-                    // 试用期：quotaReserved -> quotaUsed（用于试用期计数）
-                    transaction.update(userRef, {
-                      quotaReserved: admin.firestore.FieldValue.increment(-1),
-                      quotaUsed: admin.firestore.FieldValue.increment(1)
-                    });
-                    console.log(`Trial quota confirmed for user ${uid}, song ${songId}`);
-                  } else {
-                    // 正式订阅：quotaReserved -> quotaUsed（扣除正式配额）
-                    transaction.update(userRef, {
-                      quotaReserved: admin.firestore.FieldValue.increment(-1),
-                      quotaUsed: admin.firestore.FieldValue.increment(1)
-                    });
-                    console.log(`Subscription quota confirmed for user ${uid}, song ${songId}`);
-                  }
+                  transaction.update(userRef, {
+                    dailyQuotaReserved: admin.firestore.FieldValue.increment(-1),
+                    dailyQuotaUsed: admin.firestore.FieldValue.increment(1),
+                  });
+                  console.log(`Subscription quota confirmed for user ${uid}, song ${songId}`);
                 }
               });
             }
@@ -2266,24 +1888,27 @@ webhookApp.post('/', async (req, res) => {
             completedAt: admin.firestore.FieldValue.serverTimestamp(),
           });
 
-          // ✅ 释放配额占位（失败时返还给用户）
+          // ✅ 释放配额占位（失败时回滚：dailyQuotaReserved 或 freeQuotaUsed）
           const userRef = db.collection("users").doc(uid);
           const userDoc = await userRef.get();
-          
+
           if (userDoc.exists) {
             const userData = userDoc.data();
-            // ⭐ 修改：试用期和订阅都要释放占位
-            if (userData?.quotaReserved > 0) {
+            const isSubscribed = !!(userData?.isPro && userData?.subscriptionTier && userData?.subscriptionTier !== "none");
+            const dailyQuotaReserved = (userData?.dailyQuotaReserved as number) || 0;
+            const freeQuotaUsed = (userData?.freeQuotaUsed as number) || 0;
+            if ((isSubscribed && dailyQuotaReserved > 0) || (!isSubscribed && freeQuotaUsed > 0)) {
               await db.runTransaction(async (transaction) => {
                 const currentUserDoc = await transaction.get(userRef);
                 if (currentUserDoc.exists) {
-                  transaction.update(userRef, {
-                    quotaReserved: admin.firestore.FieldValue.increment(-1),
-                  });
-                  const now = admin.firestore.Timestamp.now();
-                  const trialEndsAtMillis = userData?.trialEndsAt?.toMillis?.() || null;
-                  const isInTrial = trialEndsAtMillis && now.toMillis() < trialEndsAtMillis;
-                  console.log(`✅ Quota released for failed song ${songId} (user ${uid}, trial: ${isInTrial})`);
+                  const u = currentUserDoc.data()!;
+                  const sub = !!(u?.isPro && u?.subscriptionTier && u?.subscriptionTier !== "none");
+                  if (sub && (u?.dailyQuotaReserved || 0) > 0) {
+                    transaction.update(userRef, { dailyQuotaReserved: admin.firestore.FieldValue.increment(-1) });
+                  } else if (!sub && (u?.freeQuotaUsed || 0) > 0) {
+                    transaction.update(userRef, { freeQuotaUsed: admin.firestore.FieldValue.increment(-1) });
+                  }
+                  console.log(`✅ Quota released for failed song ${songId} (user ${uid})`);
                 }
               });
             }
@@ -2293,26 +1918,28 @@ webhookApp.post('/', async (req, res) => {
         }
       }
 
-      // ✅ 8️⃣ 处理失败情况（已在 transaction 中处理，这里只需释放配额）
+      // ✅ 8️⃣ 处理失败情况：释放占位（dailyQuotaReserved 或 freeQuotaUsed）
       if (status === "failed" || status === "canceled") {
-        // ⭐ 修改：试用期和订阅都要释放占位
         const userRef = db.collection("users").doc(uid);
         const userDoc = await userRef.get();
-        
+
         if (userDoc.exists) {
           const userData = userDoc.data();
-          // ⭐ 修改：只要有 quotaReserved 就释放（不再区分试用期和订阅）
-          if (userData?.quotaReserved > 0) {
+          const isSubscribed = !!(userData?.isPro && userData?.subscriptionTier && userData?.subscriptionTier !== "none");
+          const dailyQuotaReserved = (userData?.dailyQuotaReserved as number) || 0;
+          const freeQuotaUsed = (userData?.freeQuotaUsed as number) || 0;
+          if ((isSubscribed && dailyQuotaReserved > 0) || (!isSubscribed && freeQuotaUsed > 0)) {
             await db.runTransaction(async (transaction) => {
               const currentUserDoc = await transaction.get(userRef);
               if (currentUserDoc.exists) {
-                transaction.update(userRef, {
-                  quotaReserved: admin.firestore.FieldValue.increment(-1),
-                });
-                const now = admin.firestore.Timestamp.now();
-                const trialEndsAtMillis = userData?.trialEndsAt?.toMillis?.() || null;
-                const isInTrial = trialEndsAtMillis && now.toMillis() < trialEndsAtMillis;
-                console.log(`✅ Quota released for failed song ${songId} (user ${uid}, trial: ${isInTrial})`);
+                const u = currentUserDoc.data()!;
+                const sub = !!(u?.isPro && u?.subscriptionTier && u?.subscriptionTier !== "none");
+                if (sub && (u?.dailyQuotaReserved || 0) > 0) {
+                  transaction.update(userRef, { dailyQuotaReserved: admin.firestore.FieldValue.increment(-1) });
+                } else if (!sub && (u?.freeQuotaUsed || 0) > 0) {
+                  transaction.update(userRef, { freeQuotaUsed: admin.firestore.FieldValue.increment(-1) });
+                }
+                console.log(`✅ Quota released for failed song ${songId} (user ${uid})`);
               }
             });
           }
@@ -2327,15 +1954,17 @@ webhookApp.post('/', async (req, res) => {
 // 导出为 Firebase Function
 export const replicateWebhook = functions
   .runWith({
-    secrets: ["MUREKA_API_KEY", "GEMINI_API_KEY"],
+    secrets: ["MUREKA_API_KEY", "GEMINI_API_KEY", "REPLICATE_WEBHOOK_SECRET"],
   })
   .https.onRequest(webhookApp);
 
 /**
- * ✅ 新增：同步 RevenueCat 订阅状态到 Firestore
- * 客户端从 RevenueCat 获取订阅信息后，调用此函数更新 Firestore
+ * ✅ 同步 RevenueCat 订阅状态到 Firestore（仅信任服务端 RevenueCat API，忽略客户端 payload）
+ * 需配置 Secret: REVENUECAT_SECRET_API_KEY
  */
-export const syncSubscriptionStatus = functions.https.onCall(async (data, context) => {
+export const syncSubscriptionStatus = functions
+  .runWith({ secrets: ["REVENUECAT_SECRET_API_KEY"] })
+  .https.onCall(async (data, context) => {
   // 1. 验证认证
   if (!context.auth) {
     throw new functions.https.HttpsError(
@@ -2345,20 +1974,15 @@ export const syncSubscriptionStatus = functions.https.onCall(async (data, contex
   }
 
   const uid = context.auth.uid;
-  const subscriptionData = data.subscriptionData; // { isPro: boolean, subscriptionTier: string }
-
-  if (!subscriptionData) {
-    throw new functions.https.HttpsError(
-      "invalid-argument",
-      "subscriptionData is required"
-    );
-  }
 
   const db = admin.firestore();
   const userRef = db.collection("users").doc(uid);
 
   try {
-    // 检查用户文档是否存在
+    // 2. 服务端拉取订阅状态，不信任客户端传入的 subscriptionData
+    const { isPro, subscriptionTier } = await getSubscriptionFromRevenueCat(uid);
+
+    // 3. 检查用户文档是否存在
     const userDoc = await userRef.get();
     if (!userDoc.exists) {
       throw new functions.https.HttpsError(
@@ -2369,28 +1993,19 @@ export const syncSubscriptionStatus = functions.https.onCall(async (data, contex
 
     const currentUser = userDoc.data()!;
     const wasSubscribed = currentUser.isPro && currentUser.subscriptionTier !== "none";
-    const isNowSubscribed = subscriptionData.isPro && subscriptionData.subscriptionTier !== "none";
+    const isNowSubscribed = isPro && subscriptionTier !== "none";
 
-    // 构建更新数据
+    // 4. 构建更新数据（全部来自 RevenueCat 服务端）
     const updateData: any = {
-      isPro: subscriptionData.isPro || false,
-      subscriptionTier: subscriptionData.subscriptionTier || "none",
+      isPro: isPro || false,
+      subscriptionTier: subscriptionTier || "none",
     };
 
     // ✅ 如果用户从免费转为订阅，初始化每日配额系统
     // 注意：免费配额（freeQuotaUsed）不会被重置，因为这是用户已经消费的
     // 订阅后，用户将使用每日配额（dailyQuotaUsed），每日会自动重置
     if (!wasSubscribed && isNowSubscribed) {
-      // Helper: 获取今天的日期字符串（YYYY-MM-DD）
-      const getTodayString = (): string => {
-        const now = new Date();
-        const year = now.getUTCFullYear();
-        const month = String(now.getUTCMonth() + 1).padStart(2, '0');
-        const day = String(now.getUTCDate()).padStart(2, '0');
-        return `${year}-${month}-${day}`;
-      };
-      
-      const todayString = getTodayString();
+      const todayString = getTodayString(admin.firestore.Timestamp.now());
       
       // ✅ 初始化订阅用户的每日配额字段
       updateData.dailyQuotaReserved = 0; // 清理占位
@@ -2418,20 +2033,20 @@ export const syncSubscriptionStatus = functions.https.onCall(async (data, contex
     }
 
     // ✅ 如果订阅状态未变化，但订阅周期变化（升级/降级），也清理占位
-    if (wasSubscribed && isNowSubscribed && currentUser.subscriptionTier !== subscriptionData.subscriptionTier) {
+    if (wasSubscribed && isNowSubscribed && currentUser.subscriptionTier !== subscriptionTier) {
       updateData.dailyQuotaReserved = 0; // 清理占位
-      console.log(`✅ User ${uid} changed subscription tier from ${currentUser.subscriptionTier} to ${subscriptionData.subscriptionTier}`);
+      console.log(`✅ User ${uid} changed subscription tier from ${currentUser.subscriptionTier} to ${subscriptionTier}`);
     }
 
     await userRef.update(updateData);
 
-    console.log(`✅ Subscription status synced for user ${uid}:`, updateData);
+    console.log(`✅ Subscription status synced for user ${uid}`);
 
     return {
       success: true,
       subscriptionStatus: {
-        isPro: subscriptionData.isPro,
-        subscriptionTier: subscriptionData.subscriptionTier,
+        isPro,
+        subscriptionTier,
       },
     };
   } catch (error: any) {
@@ -2462,16 +2077,6 @@ export const dailyQuotaReset = functions
     
     const db = admin.firestore();
     const now = admin.firestore.Timestamp.now();
-    
-    // Helper: 获取今天的日期字符串（YYYY-MM-DD）
-    const getTodayString = (timestamp: admin.firestore.Timestamp): string => {
-      const date = timestamp.toDate();
-      const year = date.getUTCFullYear();
-      const month = String(date.getUTCMonth() + 1).padStart(2, '0');
-      const day = String(date.getUTCDate()).padStart(2, '0');
-      return `${year}-${month}-${day}`;
-    };
-    
     const todayString = getTodayString(now);
     let resetCount = 0;
     let errorCount = 0;
@@ -2606,15 +2211,6 @@ export const checkAndResetDailyQuota = functions.https.onCall(async (data, conte
         message: "User is not subscribed, no daily quota to reset",
       };
     }
-
-    // Helper: 获取今天的日期字符串（YYYY-MM-DD）
-    const getTodayString = (timestamp: admin.firestore.Timestamp): string => {
-      const date = timestamp.toDate();
-      const year = date.getUTCFullYear();
-      const month = String(date.getUTCMonth() + 1).padStart(2, '0');
-      const day = String(date.getUTCDate()).padStart(2, '0');
-      return `${year}-${month}-${day}`;
-    };
 
     const todayString = getTodayString(now);
     const lastDailyResetDate = user.lastDailyResetDate || null;

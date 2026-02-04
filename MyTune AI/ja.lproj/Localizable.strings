@@ -1,0 +1,220 @@
+/* Settings */
+"settings.title" = "設定";
+"settings.account" = "アカウント";
+"settings.signInMethod" = "サインイン方法";
+"settings.subscription" = "サブスクリプション";
+"settings.storage" = "ストレージ";
+"settings.offlineLibrary" = "オフラインライブラリ";
+"settings.storageFooter" = "オフラインのときに聴けるよう、このメロディをそばに置いておいたよ。";
+"settings.legal" = "法的情報";
+"settings.privacyPolicy" = "プライバシーポリシー";
+"settings.termsOfService" = "利用規約";
+"settings.legalFooter" = "プライバシーポリシーと利用規約をご確認ください。";
+"settings.dangerZone" = "危険ゾーン";
+"settings.deleteAccount" = "アカウントを削除";
+"settings.dangerZoneFooterGuest" = "ゲストアカウントは一時的です。削除するとこのセッションとすべてのデータが完全に消去されます。";
+"settings.dangerZoneFooterSignedIn" = "この操作でアカウントと関連データは完全に削除され、元に戻せません。";
+"settings.language" = "言語";
+
+/* Tab bar */
+"tab.listen" = "聴く";
+"tab.gallery" = "ギャラリー";
+"tab.settings" = "設定";
+
+/* Common */
+"common.free" = "無料";
+"common.ok" = "OK";
+"common.cancel" = "キャンセル";
+
+/* Home */
+"home.greetingLateNight" = "夜更かしの思い？ライラよ、全部聞かせて。";
+"home.greetingMorning" = "おはよう。ライラよ。";
+"home.greetingAfternoon" = "こんにちは。ライラよ。";
+"home.greetingEvening" = "こんばんは。ライラよ。";
+"home.greetingLateNightAlt" = "遅い時間？ここにいるよ、聞いてる。";
+"home.promptShare" = "話を聞かせて。愛する人のために一緒に歌を書こう。";
+"home.secondsRemaining" = "秒残り";
+"home.freeSongsUsed" = "無料の曲を使い切りました";
+"home.subscribeToContinue" = "続けるにはサブスク登録を";
+"home.needToKnowYou" = "まずあなたを知りたい";
+"home.subscribeToPro" = "Proに登録";
+"home.gettingReady" = "準備中...";
+"home.listeningHere" = "ここにいるよ、聞いてる";
+"home.tapToShare" = "話す準備ができたらタップ";
+"home.quotaFormat" = "今日 %d / %d";
+"home.alertErrorTitle" = "問題が発生しました";
+"home.alertSuccessTitle" = "受け取ったよ";
+"home.alertSuccessMessage" = "今、曲を作ってる。もうすぐ完成するよ。";
+"home.alertPermissionTitle" = "あなたの声を聞きたい";
+"home.alertOpenSettings" = "設定を開く";
+"home.alertPermissionMessage" = "マイクへのアクセスを設定で許可してください。";
+"home.uploadingReceiving" = "受け取ってる...";
+"home.disabledReasonNeedToKnowYou" = "まずあなたのことを知りたい";
+"home.disabledReasonSubscription" = "続けるには登録が必要";
+"home.errorLimitToday" = "今日の分はここまで。明日またね。";
+"home.errorSignInRequired" = "まずサインインしてね。";
+"home.errorFreeSongsUsed" = "無料分を使い切ったよ。登録して続けてね。";
+"home.errorLimitRest" = "ちょっと休むね。またあとで。";
+"home.errorUpgradePro" = "Proに登録して続けてね。";
+"home.errorGenericRetry" = "うまくいかなかった。少ししてまた試してね。";
+"home.errorConnection" = "つながりにくいみたい。ネットを確認してくれる？";
+"home.errorSongFailed" = "今回だけ曲を仕上げられなかった。もう一度試してね。";
+"home.errorLoadSongData" = "曲データを読み込めなかった。もう一度試してね。";
+"home.errorLoadSong" = "曲を読み込めなかった。もう一度試してね。";
+
+/* Library */
+"library.loadingMessage" = "共有のメロディを思い出してる...";
+"library.emptyTitle" = "ステージは静か。";
+"library.emptySubtitle" = "心の声を聞かせて。歌にして返すよ。";
+"library.connectionIssue" = "接続の問題";
+"library.unableToConnect" = "接続できません";
+"library.localFallbackMessage" = "今は届かないけど、お気に入りはここに残してあるよ。";
+"library.errorConnection" = "つながりにくいみたい。ネットを確認してくれる？";
+"library.errorRemoveSong" = "今はその曲を削除できない。少ししてまた試してね。";
+"library.playbackErrorConnection" = "つながりにくいみたい。ネットを確認してくれる？";
+"library.playbackErrorReachMelody" = "今は再生できない。少ししてまた試してね。";
+"library.playbackErrorNetworkUnavailable" = "ネットが使えない。曲を先にダウンロードするか、接続を確認してね。";
+"library.playbackErrorDownloadFailedFormat" = "ダウンロードに失敗しました：%@。ネットを確認して再度お試しください。";
+"common.appName" = "Hello Lyra";
+"common.delete" = "削除";
+"common.success" = "成功";
+"common.error" = "エラー";
+"common.unknownError" = "不明なエラー";
+"common.defaultSongTitle" = "新しいソウルフルなメロディ";
+"common.nowPlaying" = "再生中";
+"common.secondsShort" = "秒";
+"common.openInBrowser" = "ブラウザで開く";
+"common.shareSong" = "曲を共有";
+"common.shareOptionAudio" = "オーディオ (MP3) で共有";
+"common.shareOptionVideo" = "ビデオ (MP4) で共有";
+"common.shareVideoPreparing" = "Lyra があなたの音楽の手紙を封じています...";
+
+"settings.languageSystemDefault" = "システム既定";
+"settings.localSongsCountFormat" = "%d曲をこの端末に保存";
+"settings.usageInfoManaged" = "使用状況は自動的に管理されます。";
+"settings.deleteConfirmGuest" = "ゲストアカウントとすべてのデータが完全に削除されます。元に戻せません。";
+"settings.deleteConfirmSignedIn" = "アカウントと関連データが完全に削除されます。元に戻せません。";
+"settings.accountDeletedSuccess" = "アカウントを削除しました。";
+"settings.deleteAccountFailed" = "アカウントの削除に失敗しました。もう一度お試しください。";
+
+"auth.tagline" = "あなたの心の声を聴いて、歌で返します。";
+"auth.continueWithGoogle" = "Googleで続ける";
+"auth.continueAsGuest" = "ゲストとして続ける";
+
+"onboarding.title1" = "こんにちは、Lyraです。";
+"onboarding.subtitle1" = "どの心にも歌があり、どの感情にもメロディがあります。";
+"onboarding.title2" = "あなたの音楽の相談相手です。";
+"onboarding.subtitle2" = "喜びも静けさも重さも、心のままに話して。ここで聴いて、歌で返します。";
+"onboarding.title3" = "一緒にあなたのサウンドトラックを作ろう。";
+"onboarding.subtitle3" = "タップして開始。";
+"onboarding.buttonMeetLyra" = "Lyraに会う";
+
+"composing.message1Title" = "あなたの心の声を聴いています...";
+"composing.message1Subtitle" = "あなたが話してくれた一つ一つの言葉を理解しています。";
+"composing.message2Title" = "あなたの物語をメロディに織り込んでいます...";
+"composing.message2Subtitle" = "感情に合うリズムを見つけています。";
+"composing.message3Title" = "Lyraが作曲中...";
+"composing.message3Subtitle" = "一音一音、丁寧に選んでいます。";
+"composing.message4Title" = "もうすぐ...";
+"composing.message4Subtitle" = "あなたの曲が仕上がってきました。";
+"composing.message5Title" = "もう少しだけ...";
+"composing.message5Subtitle" = "最後の仕上げをしています。";
+
+"hints.1" = "忘れたくない思い出を教えて...";
+"hints.2" = "あなただけの特別なメロディ";
+"hints.3" = "世界のどこにもない歌を作るよ";
+"hints.4" = "今夜の本音、教えて？";
+"hints.5" = "友達に歌を送ってみる？";
+"hints.6" = "今日は何があなたを笑顔にした？";
+
+"resting.title" = "Lyraは休憩中です。";
+"resting.subtitle" = "今日は5つのメロディを共有しました。これらの歌を味わって、また明日心の声を聴かせてね。";
+"resting.button" = "思い出を聴く";
+
+"player.downloadingMessage" = "Lyraがこの思い出を取りに行っています...";
+
+"songCard.pendingMessage" = "あなたの言葉に合うメロディを探しています...";
+
+"signInSheet.guestAccount" = "ゲストアカウント";
+"signInSheet.signedIn" = "サインイン済み";
+"signInSheet.methodFormat" = "サインイン方法: %@";
+"signInSheet.guestAboutTitle" = "ゲストアカウントについて";
+"signInSheet.guestStoredLocally" = "作成したものは端末に保存されます";
+"signInSheet.guestTemporary" = "ゲストアカウントは一時的です";
+"signInSheet.guestDataMayBeLost" = "アプリを削除するとデータが失われる可能性があります";
+"signInSheet.guestUpgradePrompt" = "Appleでサインインして安全に保存しましょう";
+"signInSheet.continueWithApple" = "Appleで続ける";
+"signInSheet.signedInSecurelyFormat" = "%@ で安全にサインインされています。";
+"signInSheet.creationsSynced" = "作成したものはアカウントに同期・保存されます。";
+"signInSheet.accountTitle" = "アカウント";
+"signInSheet.done" = "完了";
+
+"subscription.title" = "サブスクリプション";
+"subscription.restore" = "復元";
+"subscription.done" = "完了";
+"subscription.currentPlanFree" = "無料プラン";
+"subscription.currentPlanPro" = "Proプラン";
+"subscription.benefitsTitle" = "Lyra Proの特典";
+"subscription.freeFeature1" = "旅の始まりに5曲のスターターメロディ";
+"subscription.freeFeature2" = "高品質なAI音楽生成";
+"subscription.freeFeature3" = "基本機能すべて";
+"subscription.proFeature1" = "1日5曲のプレミアム生成";
+"subscription.proFeature1Subtitle" = "すべてのサブスクリプションプラン";
+"subscription.proFeature2" = "高品質なAI音楽生成";
+"subscription.proFeature3" = "優先処理";
+"subscription.proFeature4" = "高度な機能すべて";
+"subscription.purchaseSuccessTitle" = "購入完了";
+"subscription.purchaseSuccessMessage" = "サブスクリプションが有効になりました。無制限に作成できます！";
+"subscription.purchaseFailedTitle" = "購入に失敗しました";
+"subscription.purchaseFailedDefaultMessage" = "もう一度お試しください。";
+"subscription.restoreSuccessTitle" = "復元完了";
+"subscription.restoreSuccessMessage" = "購入内容を復元しました。";
+"subscription.legalIntro" = "サブスク登録により、以下に同意したものとみなされます";
+"subscription.legalPrivacy" = "プライバシーポリシー";
+"subscription.legalTermsOfUse" = "利用規約";
+"subscription.legalEula" = "EULA";
+"subscription.legalAutoRenew" = "サブスクリプションは自動更新されます。設定からいつでも解約できます。";
+"subscription.alreadySubscribedFormat" = "%@ プランに加入中です";
+"subscription.packageWeekly" = "週間";
+"subscription.packageMonthly" = "月間";
+"subscription.packageYearly" = "年間";
+"subscription.packageGeneric" = "サブスクリプション";
+"subscription.periodPerWeek" = "週あたり";
+"subscription.periodPerMonth" = "月あたり";
+"subscription.periodPerYear" = "年あたり";
+"subscription.badgeBestValue" = "お得";
+"subscription.badgePopular" = "人気";
+"subscription.savingsYearly" = "年$40お得";
+"subscription.offeringsUnavailable" = "サブスクリプションのオファーを取得できません。もう一度お試しください。";
+"subscription.packageNotFound" = "サブスクリプションパッケージが見つかりません。もう一度お試しください。";
+
+"privacy.title" = "プライバシーポリシー";
+"privacy.effectiveDate" = "施行日: 2026年1月22日";
+"privacy.section1Title" = "1. 収集する情報";
+"privacy.section1Content" = "- 音声データ: コア機能提供のため、音声告白の録音を収集します。このデータは個別の音楽生成に使用されます。\n\n- アカウント情報: Apple/Googleのサインインで提供された氏名やメールアドレスなどを収集します。\n\n- 利用データ: 日次・生涯の上限管理のため、生成した楽曲数を記録します。\n\n- 端末情報: アプリ性能改善のため、基本的な診断情報を収集する場合があります。";
+"privacy.section2Title" = "2. 情報の利用方法";
+"privacy.section2Content" = "- AIパートナーを通じて歌詞と音楽を生成するため。\n\n- Lyraの「記憶」を維持し、感情的な連続性を提供するため。\n\n- Proサブスクリプションの管理と利用制限の適用のため。\n\n- 技術サポートの提供と問い合わせ対応のため。";
+"privacy.section3Title" = "3. データ共有と第三者";
+"privacy.section3Content" = "データ処理のために以下の第三者AIサービスを利用します:\n\n- Google Gemini: 音声解析と歌詞生成。\n\n- Mureka API: 音楽合成。\n\n個人データを第三者に販売することはありません。共有されたデータは生成目的のみに使用されます。";
+"privacy.section4Title" = "4. データ保持と削除";
+"privacy.section4Content" = "- 録音および生成された曲はFirebaseに安全に保存されます。\n\n- 設定の「アカウントを削除」からいつでも削除できます。削除後、個人データ・録音・生成曲はサーバーから完全に削除されます。";
+"privacy.section5Title" = "5. 子どものプライバシー";
+"privacy.section5Content" = "Hello Lyra は13歳未満のお子さま向けではありません。子どものデータを意図的に収集することはありません。";
+"privacy.section6Title" = "6. お問い合わせ";
+"privacy.section6Content" = "本ポリシーについてご質問がある場合は、以下までご連絡ください:\n\nEmail: yiwangyuai1987@gmail.com";
+
+"terms.title" = "利用規約とサポート";
+"terms.effectiveDate" = "施行日: 2026年1月22日";
+"terms.section1Title" = "1. サービスの説明";
+"terms.section1Content" = "Hello Lyra は、ユーザーの音声入力からオリジナル音楽を生成するAI感情コンパニオンです。生成AI（Gemini / Mureka）を利用します。";
+"terms.section2Title" = "2. サブスクリプションと支払い";
+"terms.section2Content" = "- プラン: 週間($4.99)、月間($9.99)、年間($79.99)を提供します。\n\n- 請求: すべての支払いはApple App Storeで処理されます。現在の期間終了の24時間前までに解約しない限り自動更新されます。\n\n- 返金: 返金はAppleサポートへご依頼ください。";
+"terms.section3Title" = "3. 利用制限";
+"terms.section3Content" = "- 無料ユーザーは生涯5曲まで生成可能です。\n\n- Proユーザーはサービス安定性と品質確保のため1日5曲までに制限されます。";
+"terms.section4Title" = "4. コンテンツの権利";
+"terms.section4Content" = "音声入力の権利はユーザーに帰属します。生成された音楽は、Proライセンス規定がない限り、個人・非商用利用に限られます。";
+"terms.section5Title" = "5. 技術サポート";
+"terms.section5Content" = "以下の問題が発生した場合:\n\n- 楽曲生成や再生\n- サブスクリプション状態\n- アプリのクラッシュや不具合\n\nサポートチームまでご連絡ください。48時間以内の回答を目指します。\n\nサポート連絡先:\nEmail: yiwangyuai1987@gmail.com";
+"terms.section6Title" = "6. 免責事項";
+"terms.section6Content" = "AI技術は予測不能な場合があります。Hello Lyra は生成曲が期待に沿うことや技術的な不具合がないことを保証しません。";
+"library.ourGallery" = "ギャラリー";

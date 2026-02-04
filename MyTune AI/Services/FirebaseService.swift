@@ -132,7 +132,7 @@ final class FirebaseService {
     
     func signInWithApple() async throws {
         // Generate a random nonce for security
-        let nonce = randomNonceString()
+        let nonce = try randomNonceString()
         
         let appleIDProvider = ASAuthorizationAppleIDProvider()
         let request = appleIDProvider.createRequest()
@@ -181,18 +181,18 @@ final class FirebaseService {
     
     // MARK: - Helper Methods for Apple Sign-In
     
-    private func randomNonceString(length: Int = 32) -> String {
+    private func randomNonceString(length: Int = 32) throws -> String {
         precondition(length > 0)
         let charset: [Character] = Array("0123456789ABCDEFGHIJKLMNOPQRSTUVXYZabcdefghijklmnopqrstuvwxyz-._")
         var result = ""
         var remainingLength = length
         
         while remainingLength > 0 {
-            let randoms: [UInt8] = (0..<16).map { _ in
+            let randoms: [UInt8] = try (0..<16).map { _ in
                 var random: UInt8 = 0
                 let errorCode = SecRandomCopyBytes(kSecRandomDefault, 1, &random)
                 if errorCode != errSecSuccess {
-                    fatalError("Unable to generate nonce. SecRandomCopyBytes failed with OSStatus \(errorCode)")
+                    throw AuthError.tokenError
                 }
                 return random
             }
@@ -271,16 +271,10 @@ final class FirebaseService {
         // 7. 使用 Firebase 登錄
         let authResult = try await Auth.auth().signIn(with: credential)
         
-        // 8. 同步狀態並創建 fallback user（立即）
+        // 8. 同步狀態、加載用戶數據、同步 RevenueCat（單一路徑，避免重複調用）
         syncAuthState()
         await loadUserData(uid: authResult.user.uid)
-        
-        // ✅ 登录后同步 RevenueCat 订阅状态到 Firestore
         await RevenueCatService.shared.syncAppUserID()
-        syncAuthState()
-        
-        // 9. 加載用戶數據（後台，不阻塞）
-        await loadUserData(uid: authResult.user.uid)
     }
     
     // MARK: - Anonymous Sign In
@@ -612,10 +606,10 @@ class AppleSignInDelegate: NSObject, ASAuthorizationControllerDelegate, ASAuthor
     }
     
     func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
-        guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-              let window = windowScene.windows.first else {
-            fatalError("No window available")
+        if let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+           let window = windowScene.windows.first(where: { $0.isKeyWindow }) ?? windowScene.windows.first {
+            return window
         }
-        return window
+        return UIWindow()
     }
 }

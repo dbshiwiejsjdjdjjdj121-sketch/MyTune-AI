@@ -9,11 +9,11 @@ struct ComposingView: View {
     
     // 动态文案（根据等待时间变化）
     private let messages: [(text: String, subtitle: String, threshold: TimeInterval)] = [
-        ("I'm listening to your heart...", "Understanding every word you shared.", 0),
-        ("Weaving your story into melody...", "Finding the perfect rhythm for your emotions.", 10),
-        ("Lyra is composing...", "Each note is carefully chosen for you.", 20),
-        ("Almost there...", "Your song is taking its final shape.", 40),
-        ("Just a moment more...", "I'm adding the final touches.", 50)
+        (L10n.Composing.message1Title, L10n.Composing.message1Subtitle, 0),
+        (L10n.Composing.message2Title, L10n.Composing.message2Subtitle, 10),
+        (L10n.Composing.message3Title, L10n.Composing.message3Subtitle, 20),
+        (L10n.Composing.message4Title, L10n.Composing.message4Subtitle, 40),
+        (L10n.Composing.message5Title, L10n.Composing.message5Subtitle, 50),
     ]
     
     private var currentMessage: (text: String, subtitle: String) {
@@ -216,7 +216,7 @@ struct ComposingView: View {
                             .font(.system(size: 52, weight: .bold, design: .rounded))
                             .foregroundColor(.white.opacity(0.9))
                             .contentTransition(.numericText())
-                        Text("s")
+                        Text(L10n.Common.secondsShort)
                             .font(.system(size: 32, weight: .medium, design: .rounded))
                             .foregroundColor(.white.opacity(0.6))
                     }

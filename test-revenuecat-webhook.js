@@ -1,21 +1,28 @@
 /**
  * RevenueCat Webhook 测试脚本
- * 
+ *
  * 使用方法：
- * 1. 设置环境变量：export TEST_USER_ID="your-firebase-uid"
- * 2. 设置 Authorization token：export AUTH_TOKEN="9fe2afbd42173d34c25a738c65c6f8f8"
+ * 1. 必须设置 Authorization token：export AUTH_TOKEN="your-webhook-auth-token"
+ * 2. 设置测试用户（可选）：export TEST_USER_ID="your-firebase-uid"
  * 3. 设置代理（可选）：export https_proxy=http://127.0.0.1:7897
  * 4. 运行：node test-revenuecat-webhook.js
+ *
+ * 注意：不要将真实 token 提交到代码库，仅通过环境变量传入。
  */
 
 const https = require('https');
 const http = require('http');
 const { URL } = require('url');
 
-// 配置
+// 配置（AUTH_TOKEN 必须由环境变量提供，禁止硬编码）
 const WEBHOOK_URL = process.env.WEBHOOK_URL || 'https://us-central1-mytune-ai.cloudfunctions.net/handleRevenueCatWebhook';
-const AUTH_TOKEN = process.env.AUTH_TOKEN || '9fe2afbd42173d34c25a738c65c6f8f8';
+const AUTH_TOKEN = process.env.AUTH_TOKEN;
 const TEST_USER_ID = process.env.TEST_USER_ID || 'test_user_12345';
+
+if (!AUTH_TOKEN) {
+  console.error('❌ AUTH_TOKEN is required. Set it with: export AUTH_TOKEN="your-webhook-auth-token"');
+  process.exit(1);
+}
 const PROXY_URL = process.env.https_proxy || process.env.http_proxy || null;
 
 // 测试事件：INITIAL_PURCHASE
