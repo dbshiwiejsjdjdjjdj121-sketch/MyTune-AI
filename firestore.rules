@@ -1,28 +1,61 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-
-    // Users collection: Users can only read/write their own documents
-    match /users/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+    function isSignedIn() {
+      return request.auth != null;
     }
 
-    // Songs collection: Users can only create/read/update their own songs
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Users collection:
+    // - Read: owner only
+    // - Create: owner only, with safe defaults for quota/subscription fields
+    // - Update: owner can only toggle hasSeenOnboarding (sensitive fields are server-only)
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+
+      allow create: if isOwner(userId)
+        && request.resource.data.keys().hasOnly([
+          "id",
+          "isPro",
+          "subscriptionTier",
+          "dailyQuotaUsed",
+          "dailyQuotaReserved",
+          "dailyQuotaLimit",
+          "lastDailyResetDate",
+          "freeQuotaUsed",
+          "freeQuotaLimit",
+          "hasSeenOnboarding"
+        ])
+        && request.resource.data.id == userId
+        && request.resource.data.isPro == false
+        && request.resource.data.subscriptionTier == "none"
+        && request.resource.data.dailyQuotaUsed == 0
+        && request.resource.data.dailyQuotaReserved == 0
+        && request.resource.data.dailyQuotaLimit == 5
+        && request.resource.data.freeQuotaUsed == 0
+        && request.resource.data.freeQuotaLimit == 5
+        && request.resource.data.hasSeenOnboarding is bool;
+
+      allow update: if isOwner(userId)
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.diff(resource.data).changedKeys().hasOnly([
+          "hasSeenOnboarding"
+        ])
+        && request.resource.data.hasSeenOnboarding is bool;
+
+      allow delete: if false;
+    }
+
+    // Songs collection:
+    // - Read: owner only
+    // - Client writes are denied (songs are created/updated/deleted by Cloud Functions via Admin SDK)
     match /songs/{songId} {
-      // Create: Users can only create songs with their own userId
-      allow create: if request.auth != null
-        && request.resource.data.userId == request.auth.uid;
-
-      // Read: only own documents
-      allow read: if request.auth != null
+      allow read: if isSignedIn()
         && resource.data.userId == request.auth.uid;
-
-      // Update: only own documents; forbid changing userId (schema protection)
-      allow update: if request.auth != null
-        && resource.data.userId == request.auth.uid
-        && request.resource.data.userId == resource.data.userId;
-
-      // Delete: Not allowed from client (handled by Cloud Function)
+      allow create, update: if false;
       allow delete: if false;
     }
   }

@@ -31,6 +31,26 @@ if grep -RnE "whsec_[a-zA-Z0-9]{15,}" --include="*.ts" --include="*.swift" --inc
   FAIL=1
 fi
 
+# 禁止硬编码 RevenueCat 公钥（应来自 xcconfig / 环境变量）
+if grep -RnE "appl_[a-zA-Z0-9]{12,}" --include="*.swift" --include="*.ts" --include="*.js" "MyTune AI" "functions/src" 2>/dev/null | grep -v "node_modules" | grep -v "/lib/" | grep -v ".test."; then
+  echo "❌ Found possible hardcoded RevenueCat public key (appl_...)"
+  FAIL=1
+fi
+if grep -RnE "app1_[a-zA-Z0-9]{12,}" --include="*.swift" --include="*.ts" --include="*.js" "MyTune AI" "functions/src" 2>/dev/null | grep -v "node_modules" | grep -v "/lib/" | grep -v ".test."; then
+  echo "❌ Found possible hardcoded RevenueCat key typo pattern (app1_...)"
+  FAIL=1
+fi
+
+# 禁止日志输出完整 URL（绝对地址）或原始响应 blob
+if grep -RnE "Logger\.(debug|info|warning|error)\(.*(absoluteString|https?://)" --include="*.swift" "MyTune AI" 2>/dev/null; then
+  echo "❌ Found possible full-URL logging in Swift Logger calls"
+  FAIL=1
+fi
+if grep -RnE "Logger\.(debug|info|warning|error)\(.*(result\.data|String\(describing:\s*result\.data|raw response|response body|response blob)" --include="*.swift" "MyTune AI" 2>/dev/null; then
+  echo "❌ Found possible raw response/blob logging in Swift Logger calls"
+  FAIL=1
+fi
+
 if [ $FAIL -eq 0 ]; then
   echo "✅ Security lint passed"
 else

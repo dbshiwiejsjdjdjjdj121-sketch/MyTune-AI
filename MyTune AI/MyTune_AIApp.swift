@@ -86,10 +86,18 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             }
         }
         
-        // ✅ RevenueCat SDK 配置：优先从 xcconfig/Info.plist 读取（Secrets.xcconfig），否则回退
-        let plistKey = Bundle.main.infoDictionary?["REVENUECAT_PUBLIC_API_KEY"] as? String
-        let rcKey = (plistKey != nil && !plistKey!.isEmpty) ? plistKey! : "app1_uFqbLhIyQqNyDxiMjnbcjEashHH"
-        RevenueCatService.shared.configure(apiKey: rcKey)
+        // ✅ RevenueCat SDK 配置：仅从 xcconfig/Info.plist 读取，不再使用硬编码回退
+        let plistKey = (Bundle.main.infoDictionary?["REVENUECAT_PUBLIC_API_KEY"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let looksUnexpanded = (plistKey?.hasPrefix("$(") ?? false)
+        Logger.info(
+            "RevenueCat key injection check: present=\(plistKey != nil && !(plistKey?.isEmpty ?? true)), length=\(plistKey?.count ?? 0), expanded=\(!looksUnexpanded)",
+            category: "AppDelegate"
+        )
+        if let rcKey = plistKey, !rcKey.isEmpty, !looksUnexpanded {
+            RevenueCatService.shared.configure(apiKey: rcKey)
+        } else {
+            Logger.error("REVENUECAT_PUBLIC_API_KEY is missing; RevenueCat is disabled for this build", category: "AppDelegate")
+        }
         
         // ✅ 监听 Auth 状态变化，设置 Analytics 用户 ID
         _ = Auth.auth().addStateDidChangeListener { _, user in

@@ -28,3 +28,20 @@ jobs:
 
       - name: Functions tests
         run: cd functions && npm run test
+
+  rules-emulator-smoke:
+    runs-on: ubuntu-latest
+    needs: lint-and-test
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install Firebase CLI
+        run: npm install -g firebase-tools
+
+      - name: Firestore/Storage rules emulator smoke test
+        run: firebase emulators:exec --project demo-mytune-ai --only firestore,storage "echo 'Rules emulator smoke passed'"

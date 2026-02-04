@@ -16,7 +16,11 @@ import {
   handleUncancellation,
   handleUpgrade,
 } from "./revenueCatWebhook";
-import { assertAllowedStorageAudioUrl } from "./security";
+import {
+  assertAllowedGeneratedStoragePath,
+  assertAllowedStorageAudioUrl,
+  resolveOwnedStoragePath,
+} from "./security";
 import { getSubscriptionFromRevenueCat } from "./subscriptions";
 
 admin.initializeApp();
@@ -66,26 +70,19 @@ export const deleteUserAccount = functions.https.onCall(async (data, context) =>
       // Delete original audio file from Storage if exists
       if (songData.originalAudioUrl) {
         try {
-          const originalUrl = songData.originalAudioUrl;
-          let filePath: string;
-          
-          const pathMatch = originalUrl.match(/\/o\/(.+)\?/);
-          if (pathMatch) {
-            // Firebase Storage URL
-            filePath = decodeURIComponent(pathMatch[1]);
-          } else if (originalUrl.startsWith("uploads/")) {
-            // Already a filePath
-            filePath = originalUrl;
-          } else {
-            // Skip if it's an external URL (should not happen)
-            filePath = "";
-          }
-          
+          const filePath = resolveOwnedStoragePath(
+            songData.originalAudioUrl,
+            uid,
+            ["uploads/"]
+          );
+
           if (filePath) {
             const audioRef = storage.bucket().file(filePath);
             await audioRef.delete().catch((error) => {
               console.error(`Error deleting original audio file ${filePath}:`, error);
             });
+          } else {
+            console.warn(`Skipping unsafe original audio path for song ${doc.id}`);
           }
         } catch (error) {
           console.error(`Error processing original audio URL:`, error);
@@ -95,14 +92,19 @@ export const deleteUserAccount = functions.https.onCall(async (data, context) =>
       // Delete generated audio file from Storage if exists
       if (songData.generatedAudioUrl) {
         try {
-          // generatedAudioUrl 现在存的是 filePath（如 generated/{uid}/{songId}.mp3）
-          const generatedPath = songData.generatedAudioUrl;
-          
-          if (generatedPath.startsWith("generated/")) {
+          const generatedPath = resolveOwnedStoragePath(
+            songData.generatedAudioUrl,
+            uid,
+            ["generated/"]
+          );
+
+          if (generatedPath) {
             const generatedRef = storage.bucket().file(generatedPath);
             await generatedRef.delete().catch((error) => {
               console.error(`Error deleting generated audio file ${generatedPath}:`, error);
             });
+          } else {
+            console.warn(`Skipping unsafe generated audio path for song ${doc.id}`);
           }
         } catch (error) {
           console.error(`Error processing generated audio path:`, error);
@@ -115,8 +117,8 @@ export const deleteUserAccount = functions.https.onCall(async (data, context) =>
     await Promise.all(deleteSongPromises);
 
     // 2. Delete Storage folders (uploads and generated)
-    const uploadsFolder = `uploads/${uid}`;
-    const generatedFolder = `generated/${uid}`;
+    const uploadsFolder = `uploads/${uid}/`;
+    const generatedFolder = `generated/${uid}/`;
 
     try {
       const [uploadFiles] = await storage.bucket().getFiles({ prefix: uploadsFolder });
@@ -197,17 +199,11 @@ export const deleteSong = functions.https.onCall(async (data, context) => {
     // 2. Delete original audio file from Storage (uploads/) if exists
     if (songData?.originalAudioUrl) {
       try {
-        const originalUrl = songData.originalAudioUrl;
-        let filePath: string;
-
-        const pathMatch = originalUrl.match(/\/o\/(.+)\?/);
-        if (pathMatch) {
-          filePath = decodeURIComponent(pathMatch[1]);
-        } else if (originalUrl.startsWith("uploads/")) {
-          filePath = originalUrl;
-        } else {
-          filePath = "";
-        }
+        const filePath = resolveOwnedStoragePath(
+          songData.originalAudioUrl,
+          uid,
+          ["uploads/"]
+        );
 
         if (filePath) {
           const audioRef = bucket.file(filePath);
@@ -215,6 +211,8 @@ export const deleteSong = functions.https.onCall(async (data, context) => {
             console.error(`Error deleting original audio file ${filePath}:`, error);
           });
           console.log(`✅ Deleted Storage original: ${filePath}`);
+        } else {
+          console.warn(`⚠️ Skipping unsafe original audio path for song ${songId}`);
         }
       } catch (error: any) {
         console.error(`Error processing original audio URL:`, error);
@@ -225,12 +223,18 @@ export const deleteSong = functions.https.onCall(async (data, context) => {
     // 3. Delete generated audio file from Storage (generated/)
     if (songData?.generatedAudioUrl) {
       try {
-        // generatedAudioUrl 存的是 filePath（如 generated/{uid}/{songId}.mp3）
-        const filePath = songData.generatedAudioUrl;
-        const file = bucket.file(filePath);
-
-        await file.delete();
-        console.log(`✅ Deleted Storage file: ${filePath}`);
+        const filePath = resolveOwnedStoragePath(
+          songData.generatedAudioUrl,
+          uid,
+          ["generated/"]
+        );
+        if (filePath) {
+          const file = bucket.file(filePath);
+          await file.delete();
+          console.log(`✅ Deleted Storage file: ${filePath}`);
+        } else {
+          console.warn(`⚠️ Skipping unsafe generated audio path for song ${songId}`);
+        }
       } catch (error: any) {
         console.error(`⚠️ Failed to delete Storage file:`, error);
         // 继续执行，不因为 Storage 删除失败而中断
@@ -565,7 +569,7 @@ export const generateSong = functions.https.onCall(async (data, context) => {
 export const processGenerateSong = functions
   .runWith({
     secrets: ["MUREKA_API_KEY", "GEMINI_API_KEY"],
-    timeoutSeconds: 300,  // ✅ 增加到 5 分钟（300 秒），确保 Mureka 任务和下载上传有足够时间
+    timeoutSeconds: 540,  // 与最长轮询窗口对齐，降低中途超时导致的悬挂任务概率
     memory: "512MB",      // ✅ 增加内存以处理大音频文件
   })
   .pubsub.topic("generate-song")
@@ -1028,7 +1032,7 @@ Please analyze this user's audio confession (maximum 60 seconds) and complete th
 1. **Language Detection:** Detect the user's language (English, Spanish, Chinese, Japanese, Korean, French, German, Portuguese, Italian, Russian).
 
 2. **Name Extraction:**
-   - **User Name:** If the user mentions their name, extract it. Also check context memory.
+   - **User Name:** If the user clearly states their own name (e.g. "I'm Alice", "My name is..."), extract it. Also check context memory. **CRITICAL:** "Lyra" is the name of the AI assistant (you). If the user says "Hi Lyra", "Hello Lyra", or similar, they are greeting you, NOT stating their name. Never set userName to "Lyra".
    - **Recipient Name:** If 'Gift' intent, extract the recipient's name or relationship.
    - If no name is found, set to null.
 
@@ -1498,12 +1502,7 @@ export const getSongSignedUrl = functions.https.onCall(async (data, context) => 
   // 3. 获取 filePath（generatedAudioUrl 存的是 filePath）
   const filePath = songData.generatedAudioUrl;
   
-  if (!filePath) {
-    throw new functions.https.HttpsError(
-      "failed-precondition",
-      "Song generation not completed"
-    );
-  }
+  assertAllowedGeneratedStoragePath(filePath, uid);
   
   // 4. 仅返回 signed URL，不将文件设为 public
   const storage = admin.storage();
@@ -1666,6 +1665,18 @@ webhookApp.post('/', async (req, res) => {
         return;
       }
 
+      // ✅ 防重放：校验 webhook 时间戳（5 分钟窗口）
+      const tsNum = Number(webhookTimestamp);
+      const tsMillis = Number.isFinite(tsNum)
+        ? (tsNum > 1e12 ? tsNum : tsNum * 1000)
+        : NaN;
+      const maxSkewMs = 5 * 60 * 1000;
+      if (!Number.isFinite(tsMillis) || Math.abs(Date.now() - tsMillis) > maxSkewMs) {
+        console.error("Webhook timestamp outside allowed window");
+        res.status(401).send("Stale webhook timestamp");
+        return;
+      }
+
       // ✅ 按照官方文档构造签名字符串：${webhook_id}.${webhook_timestamp}.${rawBody}
       const crypto = require("crypto");
       
@@ -1699,8 +1710,11 @@ webhookApp.post('/', async (req, res) => {
         }
       }
       
-      // ✅ 验证签名
-      const isValid = receivedSignature === expectedSignature;
+      // ✅ 验证签名（使用 timingSafeEqual 防止时序攻击）
+      const expectedSigBuf = Buffer.from(expectedSignature, "utf8");
+      const receivedSigBuf = Buffer.from(receivedSignature || "", "utf8");
+      const isValid = expectedSigBuf.length === receivedSigBuf.length &&
+        crypto.timingSafeEqual(expectedSigBuf, receivedSigBuf);
 
       if (!isValid) {
         console.error("Invalid webhook signature (details redacted)", { rawBodyLength: rawBody.length });
@@ -1945,9 +1959,16 @@ webhookApp.post('/', async (req, res) => {
           }
         }
       }
+
+      // ✅ 对中间状态/重复回调等路径统一返回 200，避免 webhook 提供方重试风暴
+      if (!res.headersSent) {
+        res.status(200).send("OK");
+      }
     } catch (error: any) {
       console.error("Error processing webhook:", error);
-      res.status(500).send("Internal Server Error");
+      if (!res.headersSent) {
+        res.status(500).send("Internal Server Error");
+      }
     }
 });
 

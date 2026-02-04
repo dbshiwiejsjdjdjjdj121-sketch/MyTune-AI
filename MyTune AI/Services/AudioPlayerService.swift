@@ -131,7 +131,7 @@ final class AudioPlayerService {
     /// - Throws: AudioPlayerError
     func play(song: Song) async throws {
         // ✅ 第一步：打印歌曲信息用于调试
-        Logger.debug("Attempting to play song: ID=\(song.id), URL=\(song.generatedAudioUrl), Status=\(song.status)", category: "AudioPlayerService")
+        Logger.debug("Attempting to play song: ID=\(song.id), Status=\(song.status)", category: "AudioPlayerService")
         
         // 如果正在播放同一首歌，则暂停
         if currentSongId == song.id && isPlaying {
@@ -167,7 +167,7 @@ final class AudioPlayerService {
         // 1. 优先尝试本地文件（离线播放）
         if let localURL = libraryService.getLocalSongURL(songId: song.id),
            FileManager.default.fileExists(atPath: localURL.path) {
-            Logger.info("Using local file (offline): \(localURL.path)", category: "AudioPlayerService")
+            Logger.info("Using local file (offline, path redacted): songId=\(song.id)", category: "AudioPlayerService")
             // ✅ 更新访问时间（LRU）
             libraryService.updateSongAccessTime(song.id)
             // ✅ 记录离线播放事件
@@ -175,7 +175,7 @@ final class AudioPlayerService {
             do {
                 try await playLocalFile(url: localURL, songId: song.id)
             } catch {
-                Logger.error("Failed to play local file: \(localURL.path), Error: \(error.localizedDescription)", category: "AudioPlayerService")
+                Logger.error("Failed to play local file: songId=\(song.id), Error: \(error.localizedDescription)", category: "AudioPlayerService")
                 throw error
             }
             return
@@ -200,7 +200,7 @@ final class AudioPlayerService {
             // 下载成功后，使用本地文件播放
             if let localURL = libraryService.getLocalSongURL(songId: song.id),
                FileManager.default.fileExists(atPath: localURL.path) {
-                Logger.info("Downloaded and playing from local: \(localURL.path)", category: "AudioPlayerService")
+                Logger.info("Downloaded and playing from local (path redacted): songId=\(song.id)", category: "AudioPlayerService")
                 // ✅ 更新访问时间（LRU）
                 libraryService.updateSongAccessTime(song.id)
                 // ✅ 记录在线播放事件（但已下载到本地）
@@ -208,7 +208,7 @@ final class AudioPlayerService {
                 do {
                     try await playLocalFile(url: localURL, songId: song.id)
                 } catch {
-                    Logger.error("Failed to play downloaded file: \(localURL.path), Error: \(error.localizedDescription)", category: "AudioPlayerService")
+                    Logger.error("Failed to play downloaded file: songId=\(song.id), Error: \(error.localizedDescription)", category: "AudioPlayerService")
                     throw error
                 }
                 return
@@ -232,7 +232,7 @@ final class AudioPlayerService {
         do {
             try await playRemoteStream(song: song)
         } catch {
-            Logger.error("Failed to stream from cloud: Song ID=\(song.id), URL=\(song.generatedAudioUrl), Error=\(error.localizedDescription)", category: "AudioPlayerService")
+            Logger.error("Failed to stream from cloud: Song ID=\(song.id), Error=\(error.localizedDescription)", category: "AudioPlayerService")
             throw error
         }
         
@@ -246,7 +246,7 @@ final class AudioPlayerService {
     private func playLocalFile(url: URL, songId: String) async throws {
         // ✅ 第一步：验证文件是否存在
         guard FileManager.default.fileExists(atPath: url.path) else {
-            Logger.error("Local file not found: \(url.path)", category: "AudioPlayerService")
+            Logger.error("Local file not found (path redacted): songId=\(songId)", category: "AudioPlayerService")
             // ✅ 清理损坏的文件记录（如果存在）
             if let localURL = libraryService.getLocalSongURL(songId: songId) {
                 try? FileManager.default.removeItem(at: localURL)
@@ -259,16 +259,16 @@ final class AudioPlayerService {
         if let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
            let fileSize = attributes[.size] as? Int64 {
             if fileSize < 10_000 {
-                Logger.warning("Local file too small (possibly corrupted): \(url.path) (\(fileSize) bytes)", category: "AudioPlayerService")
+                Logger.warning("Local file too small (possibly corrupted): songId=\(songId), bytes=\(fileSize)", category: "AudioPlayerService")
                 // ✅ 清理损坏的文件
                 try? FileManager.default.removeItem(at: url)
-                Logger.info("Removed corrupted local file: \(url.path)", category: "AudioPlayerService")
+                Logger.info("Removed corrupted local file (path redacted): songId=\(songId)", category: "AudioPlayerService")
                 throw AudioPlayerError.fileNotFound
             }
             Logger.debug("Local file size: \(fileSize) bytes", category: "AudioPlayerService")
         }
         
-        Logger.info("Playing local file: \(url.path)", category: "AudioPlayerService")
+        Logger.info("Playing local file (path redacted): songId=\(songId)", category: "AudioPlayerService")
         
         let playerItem = AVPlayerItem(url: url)
         setupPlayerItem(playerItem, songId: songId)
@@ -284,13 +284,13 @@ final class AudioPlayerService {
         do {
             try await waitForPlayerItemReady(playerItem)
         } catch {
-            Logger.error("Failed to wait for player item ready (local file): \(url.path), Error: \(error.localizedDescription)", category: "AudioPlayerService")
+            Logger.error("Failed to wait for player item ready (local file): songId=\(songId), Error: \(error.localizedDescription)", category: "AudioPlayerService")
             if let nsError = error as NSError? {
                 Logger.debug("Domain: \(nsError.domain), Code: \(nsError.code)", category: "AudioPlayerService")
             }
             // ✅ 如果播放失败，可能是文件损坏，尝试清理
             try? FileManager.default.removeItem(at: url)
-            Logger.info("Removed corrupted local file after playback failure: \(url.path)", category: "AudioPlayerService")
+            Logger.info("Removed corrupted local file after playback failure (path redacted): songId=\(songId)", category: "AudioPlayerService")
             throw error
         }
         
@@ -304,8 +304,7 @@ final class AudioPlayerService {
     
     /// 流式播放远程 URL（支持边下载边播放）
     private func playRemoteStream(song: Song) async throws {
-        // ✅ 第一步：打印原始 URL 用于调试
-        Logger.debug("Original generatedAudioUrl: \(song.generatedAudioUrl)", category: "AudioPlayerService")
+        Logger.debug("Preparing remote stream URL (path redacted)", category: "AudioPlayerService")
         
         // 从 Firebase Storage 获取 downloadURL
         let storageRef = storage.reference().child(song.generatedAudioUrl)
@@ -313,16 +312,16 @@ final class AudioPlayerService {
         
         do {
             remoteURL = try await storageRef.downloadURL()
-            Logger.debug("Remote URL: \(remoteURL.absoluteString)", category: "AudioPlayerService")
+            Logger.debug("Remote URL generated (redacted)", category: "AudioPlayerService")
             
             // ✅ 第二步：验证 URL 格式（检查是否有 "https:/" 少斜杠的情况）
             let urlString = remoteURL.absoluteString
             if urlString.contains("https:/") && !urlString.contains("https://") {
-                Logger.error("CRITICAL: Malformed URL detected (missing slash): \(urlString)", category: "AudioPlayerService")
+                Logger.error("CRITICAL: Malformed URL detected (missing slash)", category: "AudioPlayerService")
                 // 尝试修复
                 let fixedURLString = urlString.replacingOccurrences(of: "https:/", with: "https://")
                 if let fixedURL = URL(string: fixedURLString) {
-                    Logger.info("Fixed URL: \(fixedURLString)", category: "AudioPlayerService")
+                    Logger.info("Malformed URL fixed", category: "AudioPlayerService")
                     remoteURL = fixedURL
                 } else {
                     throw AudioPlayerError.fileNotFound

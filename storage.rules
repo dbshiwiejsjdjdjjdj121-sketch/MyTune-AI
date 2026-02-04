@@ -3,13 +3,25 @@ rules_version = '2';
 // 后台通过 Admin SDK 写入 generated/，不受此规则限制；播放优先使用 getSongSignedUrl 返回的 signed URL。
 service firebase.storage {
   match /b/{bucket}/o {
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    function isAllowedUpload() {
+      return request.resource != null
+        && request.resource.size <= 50 * 1024 * 1024
+        && request.resource.contentType.matches('audio/.*');
+    }
+
     // 用户上传的原始音频：仅本人可读写
     match /uploads/{userId}/{allPaths=**} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isAllowedUpload();
+      allow delete: if isOwner(userId);
     }
     // 生成的歌曲文件：仅本人可读；写仅由 Cloud Functions（Admin）完成
     match /generated/{userId}/{allPaths=**} {
-      allow read: if request.auth != null && request.auth.uid == userId;
+      allow read: if isOwner(userId);
       allow write: if false;
     }
   }

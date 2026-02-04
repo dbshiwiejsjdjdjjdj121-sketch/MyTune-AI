@@ -129,6 +129,23 @@ final class FirebaseService {
     }
     
     // MARK: - Sign in with Apple
+
+    private func authenticateWithCredential(_ credential: AuthCredential) async throws -> AuthDataResult {
+        if let current = Auth.auth().currentUser, current.isAnonymous {
+            do {
+                return try await current.link(with: credential)
+            } catch let error as NSError {
+                let code = AuthErrorCode(rawValue: error.code)
+                if code == .credentialAlreadyInUse || code == .providerAlreadyLinked || code == .emailAlreadyInUse {
+                    Logger.warning("Anonymous account link failed; falling back to sign-in (UID may change)", category: "FirebaseService")
+                    return try await Auth.auth().signIn(with: credential)
+                }
+                throw error
+            }
+        }
+
+        return try await Auth.auth().signIn(with: credential)
+    }
     
     func signInWithApple() async throws {
         // Generate a random nonce for security
@@ -170,8 +187,8 @@ final class FirebaseService {
             fullName: appleCredential.fullName
         )
         
-        // Execute Firebase sign-in
-        let authResult = try await Auth.auth().signIn(with: firebaseCredential)
+        // Execute Firebase sign-in (link if current user is anonymous)
+        let authResult = try await authenticateWithCredential(firebaseCredential)
         syncAuthState()  // 先同步狀態並創建 fallback user
         await loadUserData(uid: authResult.user.uid)  // 後台加載真實數據（不阻塞）
         
@@ -182,7 +199,9 @@ final class FirebaseService {
     // MARK: - Helper Methods for Apple Sign-In
     
     private func randomNonceString(length: Int = 32) throws -> String {
-        precondition(length > 0)
+        guard length > 0 else {
+            throw AuthError.tokenError
+        }
         let charset: [Character] = Array("0123456789ABCDEFGHIJKLMNOPQRSTUVXYZabcdefghijklmnopqrstuvwxyz-._")
         var result = ""
         var remainingLength = length
@@ -268,8 +287,8 @@ final class FirebaseService {
             accessToken: result.user.accessToken.tokenString
         )
         
-        // 7. 使用 Firebase 登錄
-        let authResult = try await Auth.auth().signIn(with: credential)
+        // 7. 使用 Firebase 登錄（匿名用户优先 link，避免丢失 guest 数据）
+        let authResult = try await authenticateWithCredential(credential)
         
         // 8. 同步狀態、加載用戶數據、同步 RevenueCat（單一路徑，避免重複調用）
         syncAuthState()

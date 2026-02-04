@@ -30,6 +30,7 @@ final class RevenueCatService {
     var currentOfferings: Offerings?
     var isPurchasing = false
     var purchaseError: String?
+    private(set) var isConfigured = false
     
     // Delegate 实例
     private let delegate = RevenueCatDelegate()
@@ -39,14 +40,24 @@ final class RevenueCatService {
     /// Initialize RevenueCat SDK
     /// Call this in AppDelegate after Firebase initialization
     func configure(apiKey: String) {
+        let trimmed = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            Logger.error("RevenueCat configure skipped: empty API key", category: "RevenueCatService")
+            isConfigured = false
+            return
+        }
         // ⚠️ Note: apiKey should be from Firebase Functions environment variable or secure config
         // For now, we'll configure when RevenueCat SDK is added
-        Purchases.configure(withAPIKey: apiKey)
+        Purchases.configure(withAPIKey: trimmed)
         Purchases.shared.delegate = delegate  // 使用独立的 delegate
+        isConfigured = true
     }
     
     /// Fetch available subscription offerings
     func loadOfferings() async throws -> Offerings {
+        guard isConfigured else {
+            throw RevenueCatError.notConfigured
+        }
         do {
             let offerings = try await Purchases.shared.offerings()
             self.currentOfferings = offerings
@@ -59,6 +70,10 @@ final class RevenueCatService {
     
     /// Set RevenueCat app user ID to Firebase UID (must be called after user signs in)
     func syncAppUserID() async {
+        guard isConfigured else {
+            Logger.info("RevenueCat not configured; skip syncAppUserID", category: "RevenueCatService")
+            return
+        }
         guard let uid = Auth.auth().currentUser?.uid else {
             return
         }
@@ -76,6 +91,10 @@ final class RevenueCatService {
     
     /// ✅ 新增：从 RevenueCat 获取订阅状态并同步到 Firestore
     func syncSubscriptionStatusToFirestore(customerInfo: CustomerInfo? = nil) async {
+        guard isConfigured else {
+            Logger.info("RevenueCat not configured; skip subscription sync", category: "RevenueCatService")
+            return
+        }
         guard let uid = Auth.auth().currentUser?.uid else {
             Logger.warning("User not authenticated, skipping subscription sync", category: "RevenueCatService")
             return
@@ -140,7 +159,7 @@ final class RevenueCatService {
                     Logger.info("User data refreshed after subscription sync", category: "RevenueCatService")
                 }
             } else {
-                Logger.warning("Subscription sync returned unexpected result: \(String(describing: result.data))", category: "RevenueCatService")
+                Logger.warning("Subscription sync returned unexpected payload shape", category: "RevenueCatService")
             }
             
         } catch {
@@ -152,6 +171,9 @@ final class RevenueCatService {
     
     /// Purchase a subscription package
     func purchase(package: Package) async throws {
+        guard isConfigured else {
+            throw RevenueCatError.notConfigured
+        }
         guard !isPurchasing else {
             throw RevenueCatError.purchaseInProgress
         }
@@ -196,6 +218,9 @@ final class RevenueCatService {
     
     /// Restore purchases
     func restorePurchases() async throws {
+        guard isConfigured else {
+            throw RevenueCatError.notConfigured
+        }
         // Ensure app user ID is synced before restore
         await syncAppUserID()
         
@@ -231,6 +256,7 @@ final class RevenueCatService {
 // MARK: - RevenueCat Errors
 
 enum RevenueCatError: LocalizedError {
+    case notConfigured
     case purchaseInProgress
     case userCancelled
     case purchaseFailed(String)
@@ -239,6 +265,8 @@ enum RevenueCatError: LocalizedError {
     
     var errorDescription: String? {
         switch self {
+        case .notConfigured:
+            return "Subscription is not available in this build."
         case .purchaseInProgress:
             return "A purchase is already in progress"
         case .userCancelled:

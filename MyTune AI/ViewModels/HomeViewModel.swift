@@ -370,7 +370,7 @@ final class HomeViewModel {
             // ✅ 从实际音频文件获取扩展名（AudioService 现在录制的是 .wav）
             let fileExtension = audioURL.pathExtension.isEmpty ? "wav" : audioURL.pathExtension
             let uploadsRef = storageRef.child("uploads/\(uid)/\(fileUUID).\(fileExtension)")
-            Logger.debug("Storage path: uploads/\(uid)/\(fileUUID).\(fileExtension)", category: "HomeViewModel")
+            Logger.debug("Storage upload object prepared (path redacted)", category: "HomeViewModel")
             
             let metadata = StorageMetadata()
             // ✅ 根据文件扩展名设置正确的 Content-Type
@@ -401,7 +401,7 @@ final class HomeViewModel {
                     try await uploadsRef.downloadURL()
                 }
             )
-            Logger.debug("Download URL: \(downloadURL.absoluteString)", category: "HomeViewModel")
+            Logger.debug("Download URL generated (redacted)", category: "HomeViewModel")
             
             // 2. 确保用户数据已刷新（订阅状态同步后）
             Logger.debug("Step 2: Refreshing user data before generating song...", category: "HomeViewModel")
@@ -426,14 +426,17 @@ final class HomeViewModel {
             )
             
             Logger.info("generateSong Cloud Function called successfully", category: "HomeViewModel")
-            Logger.debug("Response data: \(result.data ?? "nil")", category: "HomeViewModel")
+            if let resultData = result.data as? [String: Any] {
+                Logger.debug("Response keys: \(Array(resultData.keys))", category: "HomeViewModel")
+            } else {
+                Logger.debug("Response payload is non-dictionary", category: "HomeViewModel")
+            }
             
             // 4. 获取 songId 并监听状态变化
             guard let data = result.data as? [String: Any],
                   let songId = data["songId"] as? String else {
                 Logger.error("Failed to extract songId from response", category: "HomeViewModel")
-                Logger.debug("Response data type: \(type(of: result.data))", category: "HomeViewModel")
-                Logger.debug("Response data: \(result.data ?? "nil")", category: "HomeViewModel")
+                Logger.debug("Response payload did not include songId", category: "HomeViewModel")
                 throw NSError(
                     domain: "HomeViewModel",
                     code: -1,
@@ -477,7 +480,7 @@ final class HomeViewModel {
             // ✅ 增强错误日志：记录完整的错误信息
             Logger.error("uploadAndGenerate error: Domain: \(error.domain), Code: \(error.code), Description: \(error.localizedDescription)", category: "HomeViewModel")
             if let userInfo = error.userInfo as? [String: Any] {
-                Logger.debug("UserInfo: \(userInfo)", category: "HomeViewModel")
+                Logger.debug("UserInfo keys: \(Array(userInfo.keys))", category: "HomeViewModel")
             }
             
             // 错误处理
@@ -605,7 +608,7 @@ final class HomeViewModel {
             guard let status = data["status"] as? String else {
                 Logger.warning("observeSongStatus: Song document exists but has no status field: \(songId)", category: "HomeViewModel")
                 Logger.debug("Document data keys: \(Array(data.keys))", category: "HomeViewModel")
-                Logger.debug("Full document data: \(data)", category: "HomeViewModel")
+                Logger.debug("Document keys: \(Array(data.keys))", category: "HomeViewModel")
                 return
             }
             
@@ -716,7 +719,7 @@ final class HomeViewModel {
                 
             default:
                 Logger.warning("Unknown song status: \(status) for songId: \(songId)", category: "HomeViewModel")
-                Logger.debug("Full document data: \(data)", category: "HomeViewModel")
+                Logger.debug("Document keys: \(Array(data.keys))", category: "HomeViewModel")
                 break
             }
         }

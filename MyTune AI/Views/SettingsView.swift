@@ -360,7 +360,7 @@ struct SignInInfoSheet: View {
                         .padding()
                         .background(Color.gray.opacity(0.15))
                         .cornerRadius(12)
-                        
+
                         // Upgrade CTA
                         VStack(spacing: 12) {
                             Text(L10n.SignInSheet.guestUpgradePrompt)
@@ -446,6 +446,10 @@ struct SubscriptionSheet: View {
     @State private var subscriptionViewModel = SubscriptionViewModel()
     @State private var activeLegalSheet: ActiveSheet? // ✅ 用于法律链接 sheet
     
+    private var isSubscriptionAvailable: Bool {
+        RevenueCatService.shared.isConfigured
+    }
+    
     // ✅ 根据订阅状态显示不同的功能描述
     private var featuresList: [(title: String, subtitle: String?)] {
         if subscriptionTier == .none {
@@ -501,6 +505,17 @@ struct SubscriptionSheet: View {
                         .padding()
                         .background(Color.gray.opacity(0.15))
                         .cornerRadius(12)
+
+                        if !isSubscriptionAvailable {
+                            Text(SubscriptionViewModel.unavailableMessage)
+                                .font(.subheadline)
+                                .foregroundColor(.orange)
+                                .multilineTextAlignment(.center)
+                                .padding()
+                                .frame(maxWidth: .infinity)
+                                .background(Color.orange.opacity(0.12))
+                                .cornerRadius(12)
+                        }
                         
                         // ✅ 始终显示订阅选项（即使未登录）
                         subscriptionPlansView
@@ -524,6 +539,7 @@ struct SubscriptionSheet: View {
                         }
                     }
                     .foregroundColor(.blue)
+                    .disabled(!isSubscriptionAvailable)
                 }
                 
                 ToolbarItem(placement: .navigationBarLeading) {
@@ -554,8 +570,11 @@ struct SubscriptionSheet: View {
         }
         .presentationDetents([.large])
         .task {
-            // ✅ 始终加载订阅选项（即使未登录）
-            await subscriptionViewModel.loadOfferings()
+            if isSubscriptionAvailable {
+                await subscriptionViewModel.loadOfferings()
+            } else {
+                subscriptionViewModel.purchaseError = SubscriptionViewModel.unavailableMessage
+            }
         }
         // ✅ 法律链接 sheet
         .sheet(item: $activeLegalSheet) { sheet in
@@ -633,7 +652,9 @@ struct SubscriptionSheet: View {
     // ✅ 订阅选项视图 - 从 RevenueCat 动态加载价格
     private var subscriptionPlansView: some View {
         VStack(spacing: 16) {
-            if subscriptionTier == .none {
+            if !isSubscriptionAvailable {
+                EmptyView()
+            } else if subscriptionTier == .none {
                 if !sortedPackages.isEmpty {
                     // ✅ 从 RevenueCat 动态加载价格，并排序（Yearly 优先）
                     ForEach(Array(sortedPackages.enumerated()), id: \.element.identifier) { index, package in
@@ -749,8 +770,8 @@ struct SubscriptionSheet: View {
             )
         }
         .buttonStyle(.plain)
-        .disabled(subscriptionViewModel.isPurchasing)
-        .opacity(subscriptionViewModel.isPurchasing ? 0.6 : 1.0)
+        .disabled(subscriptionViewModel.isPurchasing || !isSubscriptionAvailable)
+        .opacity((subscriptionViewModel.isPurchasing || !isSubscriptionAvailable) ? 0.6 : 1.0)
     }
     
     private func packageTitle(_ type: PackageType) -> String {
@@ -885,8 +906,8 @@ struct SubscriptionSheet: View {
             )
         }
         .buttonStyle(.plain)
-        .disabled(subscriptionViewModel.isPurchasing)
-        .opacity(subscriptionViewModel.isPurchasing ? 0.6 : 1.0)
+        .disabled(subscriptionViewModel.isPurchasing || !isSubscriptionAvailable)
+        .opacity((subscriptionViewModel.isPurchasing || !isSubscriptionAvailable) ? 0.6 : 1.0)
     }
 }
 
@@ -895,6 +916,8 @@ struct SubscriptionSheet: View {
 @MainActor
 @Observable
 final class SubscriptionViewModel {
+    static let unavailableMessage = "Subscription is not available in this build."
+
     var isPurchasing = false
     var showPurchaseSuccess = false
     var showPurchaseError = false
@@ -903,6 +926,10 @@ final class SubscriptionViewModel {
     var currentOfferings: Offerings? // ✅ 添加这个属性用于动态价格
     
     func loadOfferings() async {
+        guard RevenueCatService.shared.isConfigured else {
+            purchaseError = Self.unavailableMessage
+            return
+        }
         do {
             let offerings = try await RevenueCatService.shared.loadOfferings()
             currentOfferings = offerings // ✅ 保存 offerings
@@ -913,6 +940,11 @@ final class SubscriptionViewModel {
     
     // ✅ 新增：直接购买 Package（用于动态价格）
     func purchasePackage(package: Package) async {
+        guard RevenueCatService.shared.isConfigured else {
+            purchaseError = Self.unavailableMessage
+            showPurchaseError = true
+            return
+        }
         isPurchasing = true
         defer { isPurchasing = false }
         
@@ -930,6 +962,11 @@ final class SubscriptionViewModel {
     }
     
     func purchase(tier: User.SubscriptionTier) async {
+        guard RevenueCatService.shared.isConfigured else {
+            purchaseError = Self.unavailableMessage
+            showPurchaseError = true
+            return
+        }
         // ✅ 优先使用 ViewModel 的 currentOfferings，fallback 到 shared
         let offerings = currentOfferings ?? RevenueCatService.shared.currentOfferings
         guard let offerings = offerings,
@@ -1004,6 +1041,11 @@ final class SubscriptionViewModel {
     }
     
     func restorePurchases() async {
+        guard RevenueCatService.shared.isConfigured else {
+            purchaseError = Self.unavailableMessage
+            showPurchaseError = true
+            return
+        }
         do {
             try await RevenueCatService.shared.restorePurchases()
             showRestoreSuccess = true
@@ -1013,5 +1055,3 @@ final class SubscriptionViewModel {
         }
     }
 }
-
-
